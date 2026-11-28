@@ -1,5 +1,5 @@
 import React from 'react';
-import { Music, Settings } from 'lucide-react';
+import { Settings } from 'lucide-react';
 import type { SirenMode } from '../audio/sirenEngine';
 import { FlagId, RegionFlags, SiteUrlLink } from './RegionFlags';
 import { RotaryKnob } from './RotaryKnob';
@@ -19,7 +19,6 @@ interface HazardSilverConsoleProps {
   pttPressed: boolean;
   analog: boolean;
   powerSlider: number;
-  melodyLabel: string;
   flags: FlagId[];
   onVolumeChange: (v: number) => void;
   onSelectMode: (mode: SirenMode) => void;
@@ -72,7 +71,6 @@ export const HazardSilverConsole: React.FC<HazardSilverConsoleProps> = ({
   pttPressed,
   analog,
   powerSlider,
-  melodyLabel,
   flags,
   onVolumeChange,
   onSelectMode,
@@ -108,7 +106,6 @@ export const HazardSilverConsole: React.FC<HazardSilverConsoleProps> = ({
 
   const hornLit = hornPressed || hornActive;
   const manLit = manPressed || (powered && altActive);
-  const melodyLit = powered && mode === 'melody';
   const outLit =
     powered && (sounding || hornLit || pulsarPressed || manPressed || (mode !== 'standby' && mode !== 'radio' && mode !== 'pa'));
 
@@ -132,8 +129,6 @@ export const HazardSilverConsole: React.FC<HazardSilverConsoleProps> = ({
     ? 'микрофон в эфире · 100 Вт'
     : pulsarPressed
     ? 'пульсар · 100 Вт'
-    : mode === 'melody' && !hornLit && !manPressed
-    ? `${melodyLabel} · пресет МЭН`
     : mode === 'pa' && !hornLit && !manPressed
     ? 'нажмите PTT и говорите'
     : mode === 'radio' && !hornLit && !manPressed
@@ -414,40 +409,6 @@ export const HazardSilverConsole: React.FC<HazardSilverConsoleProps> = ({
                 {powerSlider}
               </span>
             </div>
-          </div>
-        </div>
-
-        {/* MAN Button Presets (Customizable frequency curve & presets in Settings) */}
-        <div className="mt-3.5">
-          <span className="block font-mono text-[10.5px] font-bold tracking-[0.16em] text-[#2b313b] uppercase mb-1.5 px-0.5">
-            ПРЕСЕТ КНОПКИ «МЭН» (MAN)
-          </span>
-          <div className="silver-seg-track flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => onSelectMode('melody')}
-              aria-pressed={melodyLit}
-              className={`silver-seg-btn flex-1 flex items-center justify-between gap-2 px-3 min-w-0 ${
-                melodyLit ? 'active-amber' : ''
-              }`}
-            >
-              <span className="flex items-center gap-1.5 font-mono font-bold tracking-[0.06em] shrink-0">
-                <Music className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>АВТО-МЭН</span>
-              </span>
-              <span className="font-mono text-[10.5px] opacity-85 truncate">
-                {melodyLit ? `ИГРАЕТ · ${melodyLabel}` : melodyLabel}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              aria-label="Настроить пресеты кнопки Мэн"
-              title="Настроить пресеты кнопки «Мэн»"
-              className="silver-seg-btn px-2.5 flex items-center justify-center shrink-0 text-white/80 hover:text-white"
-            >
-              <Settings className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
           </div>
         </div>
 

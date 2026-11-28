@@ -35,7 +35,7 @@ const MODE_LABELS: Record<SirenMode, string> = {
   pa: 'PA',
   radio: 'RADIO',
   phaser: 'PULSAR',
-  melody: 'МЭН',
+  melody: 'AUTO',
 };
 
 export const K13Console: React.FC<K13ConsoleProps> = ({

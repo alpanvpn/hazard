@@ -5,23 +5,22 @@ import {
   Copy,
   Download,
   FileAudio,
-  Gauge,
   Lightbulb,
   Lock,
   Megaphone,
   MicOff,
-  Music,
   Power,
   Radio,
   Settings,
+  Share,
   ShieldAlert,
   Sliders,
   SlidersHorizontal,
+  Smartphone,
   Trash2,
   Waves,
   X,
 } from 'lucide-react';
-import { PneumoAudioEngine } from './audio/pneumoAudio';
 import {
   EngineSnapshot,
   PhraseId,
@@ -32,8 +31,6 @@ import { DagestanEagleSticker } from './components/DagestanEagleSticker';
 import { HazardSilverConsole } from './components/HazardSilverConsole';
 import { K13Console } from './components/K13Console';
 import { LiveHzReadout, LiveLedBar } from './components/LevelTelemetry';
-import { MelodyPresetsEditor } from './components/MelodyPresetsEditor';
-import { PneumoControlPanel } from './components/PneumoControlPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import {
   BrandWatermark,
@@ -45,16 +42,11 @@ import {
   SiteUrlLink,
 } from './components/RegionFlags';
 import { RotaryKnob } from './components/RotaryKnob';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import { useWakeLock } from './hooks/useWakeLock';
-import {
-  BUILTIN_MELODY_PRESETS,
-  DEFAULT_MELODY_PRESET,
-  MelodyPreset,
-  formatMelodyLabel,
-} from './types/melody';
 import { SGU_LIST, SGU_SYSTEMS, SguSystemId } from './types/sgu';
 
-type TabId = 'siren' | 'modes' | 'pneumo' | 'light' | 'settings';
+type TabId = 'siren' | 'modes' | 'light' | 'settings';
 type LightMode = '' | 'r' | 'w' | 'a';
 type UiTheme = 'hardware' | 'glass';
 type ManSirenBehavior = 'toggle' | 'hold';
@@ -63,8 +55,8 @@ type ManStandbyStyle = 'siren' | 'wolf';
 const BOT_URL = 'https://t.me/AlpanVPNrobot?start=alpan';
 const SUPPORT_TG_URL = 'https://t.me/aitral';
 const ALPAN_CHANNEL_URL = 'https://t.me/alpanhazard';
-// SHA-256 hex of the 4-digit unlock code
-const UNLOCK_CODE_HASH = 'dd3fac072357758b41aabe831c4abf01de1cd7cc16065c48c7525c0b43f80042';
+// SHA-256 hex of the 4-digit unlock code (1303)
+const UNLOCK_CODE_HASH = '58070c528ac8e387bfc110298bf417979caaa9ec0612a18f3c6ae17bd425090d';
 
 const MODE_LABELS: Record<SirenMode, string> = {
   standby: 'STANDBY',
@@ -74,7 +66,7 @@ const MODE_LABELS: Record<SirenMode, string> = {
   pa: 'PA',
   radio: 'RADIO',
   phaser: 'PULSAR',
-  melody: 'АВТО-МЭН',
+  melody: 'AUTO',
 };
 
 const ALT_MODE_MAP: Partial<Record<SirenMode, SirenMode>> = {
@@ -294,65 +286,9 @@ export default function App() {
     return Number.isFinite(saved) && saved >= 0 && saved <= 100 ? saved : 72;
   });
 
-  const [customMelodyPresets, setCustomMelodyPresets] = useState<MelodyPreset[]>(() => {
-    try {
-      const raw = storage.get('alpan_melody_custom_v1');
-      if (raw) {
-        const parsed = JSON.parse(raw) as unknown;
-        if (Array.isArray(parsed)) {
-          return parsed.filter(
-            (p): p is MelodyPreset =>
-              Boolean(p) &&
-              typeof p === 'object' &&
-              typeof (p as MelodyPreset).id === 'string' &&
-              typeof (p as MelodyPreset).name === 'string' &&
-              Array.isArray((p as MelodyPreset).notes) &&
-              (p as MelodyPreset).notes.length >= 2 &&
-              typeof (p as MelodyPreset).stepMs === 'number'
-          );
-        }
-      }
-    } catch {
-      // Ignore parse errors
-    }
-    return [];
-  });
-  const [activeMelodyId, setActiveMelodyId] = useState<string>(
-    () => storage.get('alpan_melody_id_v1') || DEFAULT_MELODY_PRESET.id
+  const [duckingEnabled, setDuckingEnabled] = useState<boolean>(
+    () => storage.get('alpan_ducking') === '1'
   );
-  const [melodyNotes, setMelodyNotes] = useState<number[]>(() => {
-    try {
-      const raw = storage.get('alpan_melody_notes_v1');
-      if (raw) {
-        const parsed = JSON.parse(raw) as unknown;
-        if (Array.isArray(parsed) && parsed.length >= 2) {
-          const valid = parsed
-            .map((n) => Number(n))
-            .filter((n) => Number.isFinite(n) && n >= 200 && n <= 2600);
-          if (valid.length >= 2) return valid;
-        }
-      }
-    } catch {
-      // Ignore parse errors
-    }
-    return [...DEFAULT_MELODY_PRESET.notes];
-  });
-  const [melodyStepMs, setMelodyStepMs] = useState<number>(() => {
-    const saved = Number(storage.get('alpan_melody_step_v1'));
-    return Number.isFinite(saved) && saved >= 60 && saved <= 3500
-      ? saved
-      : DEFAULT_MELODY_PRESET.stepMs;
-  });
-  const [melodySharp, setMelodySharp] = useState<boolean>(
-    () => storage.get('alpan_melody_sharp_v1') === '1'
-  );
-  const [melodyIsSweep, setMelodyIsSweep] = useState<boolean>(() => {
-    const saved = storage.get('alpan_melody_sweep_v1');
-    if (saved === '1') return true;
-    if (saved === '0') return false;
-    const savedId = storage.get('alpan_melody_id_v1');
-    return !savedId || savedId === 'man_standard';
-  });
 
   const [manPressed, setManPressed] = useState(false);
   const [pulsarPressed, setPulsarPressed] = useState(false);
@@ -365,8 +301,6 @@ export default function App() {
   const [micConfirmed, setMicConfirmed] = useState(false);
   const [micStatusMsg, setMicStatusMsg] = useState('');
   const [radioError, setRadioError] = useState('');
-  const [singleCopied, setSingleCopied] = useState(false);
-  const [singleCopyError, setSingleCopyError] = useState('');
 
   const [engineSnap, setEngineSnap] = useState<EngineSnapshot>({
     powered: false,
@@ -377,7 +311,7 @@ export default function App() {
     wolfActive: false,
     sounding: false,
     loadedCount: 0,
-    totalCount: 20,
+    totalCount: 34,
     audioState: 'uninitialized',
     sessionType: 'playback',
     micOn: false,
@@ -385,11 +319,7 @@ export default function App() {
     activePhrase: null,
   });
 
-  const [pneumoStopSignal, setPneumoStopSignal] = useState(0);
-  const [pneumoEngine, setPneumoEngine] = useState<PneumoAudioEngine | null>(null);
-
   const engineRef = useRef<SirenAudioEngine | null>(null);
-  const pneumoRef = useRef<PneumoAudioEngine | null>(null);
   const telemetrySubsRef = useRef<Set<(hz: number, level: number) => void>>(new Set());
   const hornPointerRef = useRef<number | null>(null);
   const manPointerRef = useRef<number | null>(null);
@@ -400,6 +330,7 @@ export default function App() {
   const radioInputRef = useRef<HTMLInputElement | null>(null);
 
   const wakeLock = useWakeLock();
+  const pwaInstall = usePWAInstall();
   const sguSpec = SGU_SYSTEMS[sguSystem];
 
   const subscribeTelemetry = useCallback((fn: (hz: number, level: number) => void) => {
@@ -449,20 +380,11 @@ export default function App() {
     engine.setVolume(volume);
     engine.setSilverAnalog(silverAnalog);
     engine.setSilverPower(silverPower);
-    engine.setMelodyConfig({
-      notes: melodyNotes,
-      stepMs: melodyStepMs,
-      sharp: melodySharp,
-      isSweep: melodyIsSweep,
-    });
+    engine.setDuckingEnabled(duckingEnabled);
     engine.setK13SelectedMode(k13SelectedMode);
     engineRef.current = engine;
-    const pneumo = new PneumoAudioEngine(engine);
-    pneumoRef.current = pneumo;
-    setPneumoEngine(pneumo);
     void engine.prefetchAll();
     return () => {
-      pneumo.stopAll();
       void engine.stopAll();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -475,7 +397,7 @@ export default function App() {
   // Show Telegram bot gate after 3.5s ONLY if user hasn't already visited bot or confirmed
   useEffect(() => {
     const syncGateFromStorage = () => {
-      if (storage.get('alpan_ok') === '1') {
+      if (storage.get('alpan_ok') === '1' || storage.get('alpan_pro') === '1') {
         setGateOpen(false);
         return true;
       }
@@ -553,37 +475,40 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [botClicked, gateCountdown]);
 
-  // Global safeguard so held buttons NEVER stick even after missed pointerup/touchcancel
+  // Global safeguard so held buttons NEVER stick even after missed pointerup/touchcancel,
+  // while supporting true multitouch (e.g. holding MAN and tapping HORN simultaneously)
   useEffect(() => {
-    const releaseAllHeld = () => {
-      if (hornPointerRef.current !== null) {
+    const releaseForPointer = (pointerId: number | null) => {
+      if (hornPointerRef.current !== null && (pointerId === null || hornPointerRef.current === pointerId)) {
         hornPointerRef.current = null;
         setHornPressed(false);
         engineRef.current?.releaseHorn();
       }
-      if (manPointerRef.current !== null) {
+      if (manPointerRef.current !== null && (pointerId === null || manPointerRef.current === pointerId)) {
         manPointerRef.current = null;
         setManPressed(false);
         engineRef.current?.releaseMan();
       }
-      if (pulsarPointerRef.current !== null) {
+      if (pulsarPointerRef.current !== null && (pointerId === null || pulsarPointerRef.current === pointerId)) {
         pulsarPointerRef.current = null;
         setPulsarPressed(false);
         engineRef.current?.releasePulsar();
       }
-      if (pttPointerRef.current !== null) {
+      if (pttPointerRef.current !== null && (pointerId === null || pttPointerRef.current === pointerId)) {
         pttPointerRef.current = null;
         setPttPressed(false);
         engineRef.current?.stopMic();
       }
     };
-    window.addEventListener('pointerup', releaseAllHeld);
-    window.addEventListener('pointercancel', releaseAllHeld);
-    window.addEventListener('blur', releaseAllHeld);
+    const onPointerRelease = (e: PointerEvent) => releaseForPointer(e.pointerId);
+    const onWindowBlur = () => releaseForPointer(null);
+    window.addEventListener('pointerup', onPointerRelease);
+    window.addEventListener('pointercancel', onPointerRelease);
+    window.addEventListener('blur', onWindowBlur);
     return () => {
-      window.removeEventListener('pointerup', releaseAllHeld);
-      window.removeEventListener('pointercancel', releaseAllHeld);
-      window.removeEventListener('blur', releaseAllHeld);
+      window.removeEventListener('pointerup', onPointerRelease);
+      window.removeEventListener('pointercancel', onPointerRelease);
+      window.removeEventListener('blur', onWindowBlur);
     };
   }, []);
 
@@ -624,6 +549,7 @@ export default function App() {
     if (digest === UNLOCK_CODE_HASH) {
       setProUnlocked(true);
       storage.set('alpan_pro', '1');
+      storage.set('alpan_ok', '1');
       setUnlockComplete(true);
       setCodeInput('');
       setCodeError('');
@@ -869,8 +795,6 @@ export default function App() {
     setPulsarPressed(false);
     setPttPressed(false);
     setK13ShortLit(false);
-    setPneumoStopSignal((n) => n + 1);
-    pneumoRef.current?.stopAll();
     triggerHaptic([18, 28, 18]);
     void engineRef.current?.stopAll();
   };
@@ -902,115 +826,6 @@ export default function App() {
     storage.set('alpan_flags', JSON.stringify(allIds));
   };
 
-  const ensureSirenManStyle = () => {
-    if (manStyle === 'wolf') {
-      setManStyle('siren');
-      storage.set('alpan_man_style', 'siren');
-      engineRef.current?.setManStyle('siren');
-    }
-  };
-
-  const handleSelectMelodyPreset = (preset: MelodyPreset) => {
-    triggerHaptic(10);
-    const nextNotes = [...preset.notes];
-    const nextSharp = Boolean(preset.sharp);
-    const nextSweep = Boolean(preset.isSweep);
-    ensureSirenManStyle();
-    setActiveMelodyId(preset.id);
-    setMelodyNotes(nextNotes);
-    setMelodyStepMs(preset.stepMs);
-    setMelodySharp(nextSharp);
-    setMelodyIsSweep(nextSweep);
-    storage.set('alpan_melody_id_v1', preset.id);
-    storage.set('alpan_melody_notes_v1', JSON.stringify(nextNotes));
-    storage.set('alpan_melody_step_v1', String(preset.stepMs));
-    storage.set('alpan_melody_sharp_v1', nextSharp ? '1' : '0');
-    storage.set('alpan_melody_sweep_v1', nextSweep ? '1' : '0');
-    engineRef.current?.setMelodyConfig({
-      notes: nextNotes,
-      stepMs: preset.stepMs,
-      sharp: nextSharp,
-      isSweep: nextSweep,
-    });
-  };
-
-  const handleChangeMelodyNotes = (nextNotes: number[]) => {
-    ensureSirenManStyle();
-    setActiveMelodyId('custom_unsaved');
-    setMelodyNotes(nextNotes);
-    setMelodyIsSweep(false);
-    const clampedStep = melodyStepMs > 500 ? 180 : melodyStepMs;
-    if (clampedStep !== melodyStepMs) {
-      setMelodyStepMs(clampedStep);
-      storage.set('alpan_melody_step_v1', String(clampedStep));
-    }
-    storage.set('alpan_melody_id_v1', 'custom_unsaved');
-    storage.set('alpan_melody_notes_v1', JSON.stringify(nextNotes));
-    storage.set('alpan_melody_sweep_v1', '0');
-    engineRef.current?.setMelodyConfig({ notes: nextNotes, stepMs: clampedStep, isSweep: false });
-  };
-
-  const handleChangeMelodyStepMs = (nextStepMs: number) => {
-    ensureSirenManStyle();
-    setActiveMelodyId('custom_unsaved');
-    setMelodyStepMs(nextStepMs);
-    setMelodyIsSweep(false);
-    storage.set('alpan_melody_id_v1', 'custom_unsaved');
-    storage.set('alpan_melody_step_v1', String(nextStepMs));
-    storage.set('alpan_melody_sweep_v1', '0');
-    engineRef.current?.setMelodyConfig({ stepMs: nextStepMs, isSweep: false });
-  };
-
-  const handleChangeMelodySharp = (nextSharp: boolean) => {
-    triggerHaptic(8);
-    ensureSirenManStyle();
-    setActiveMelodyId('custom_unsaved');
-    setMelodySharp(nextSharp);
-    setMelodyIsSweep(false);
-    const clampedStep = melodyStepMs > 500 ? 180 : melodyStepMs;
-    if (clampedStep !== melodyStepMs) {
-      setMelodyStepMs(clampedStep);
-      storage.set('alpan_melody_step_v1', String(clampedStep));
-    }
-    storage.set('alpan_melody_id_v1', 'custom_unsaved');
-    storage.set('alpan_melody_sharp_v1', nextSharp ? '1' : '0');
-    storage.set('alpan_melody_sweep_v1', '0');
-    engineRef.current?.setMelodyConfig({ sharp: nextSharp, stepMs: clampedStep, isSweep: false });
-  };
-
-  const handleSaveCustomMelodyPreset = (name: string) => {
-    triggerHaptic(12);
-    const id = `custom_${Date.now()}`;
-    const step = melodyStepMs > 500 ? 180 : melodyStepMs;
-    const nextPreset: MelodyPreset = {
-      id,
-      name,
-      notes: [...melodyNotes],
-      stepMs: step,
-      sharp: melodySharp,
-      isSweep: false,
-      custom: true,
-    };
-    const nextList = [...customMelodyPresets, nextPreset];
-    setCustomMelodyPresets(nextList);
-    setActiveMelodyId(id);
-    setMelodyIsSweep(false);
-    storage.set('alpan_melody_custom_v1', JSON.stringify(nextList));
-    storage.set('alpan_melody_id_v1', id);
-    storage.set('alpan_melody_sweep_v1', '0');
-  };
-
-  const handleDeleteCustomMelodyPreset = (id: string) => {
-    triggerHaptic(10);
-    const nextList = customMelodyPresets.filter((p) => p.id !== id);
-    setCustomMelodyPresets(nextList);
-    storage.set('alpan_melody_custom_v1', JSON.stringify(nextList));
-    if (activeMelodyId === id) {
-      const fallback = BUILTIN_MELODY_PRESETS[0];
-      handleSelectMelodyPreset(fallback);
-    }
-  };
-
   const handleLightSelect = (next: LightMode) => {
     triggerHaptic(10);
     if (next === 'w' && !strobeAcknowledged) {
@@ -1033,34 +848,9 @@ export default function App() {
     }
   };
 
-  const handleCopySingleHtml = async () => {
-    setSingleCopyError('');
-    try {
-      const hasInline = Boolean((window as unknown as { __ALPAN_INLINE__?: unknown }).__ALPAN_INLINE__);
-      let html = '';
-      if (hasInline) {
-        html = '<!doctype html>\n' + document.documentElement.outerHTML;
-      } else {
-        const res = await fetch('alpan-siren-7007-single.html');
-        if (!res.ok) throw new Error('not built');
-        html = await res.text();
-      }
-      await navigator.clipboard.writeText(html);
-      setSingleCopied(true);
-      setTimeout(() => setSingleCopied(false), 3000);
-    } catch {
-      setSingleCopyError('Используйте кнопку скачивания файла.');
-    }
-  };
-
   const activePhraseMeta = useMemo(
     () => DPS_PHRASES.find((p) => p.id === engineSnap.activePhrase) ?? null,
     [engineSnap.activePhrase]
-  );
-
-  const melodyLabel = useMemo(
-    () => formatMelodyLabel(melodyNotes, melodyIsSweep),
-    [melodyNotes, melodyIsSweep]
   );
 
   const altTargetMode = useMemo(() => ALT_MODE_MAP[engineSnap.mode], [engineSnap.mode]);
@@ -1106,9 +896,7 @@ export default function App() {
     return {
       title: foundLabel,
       subtitle:
-        engineSnap.mode === 'melody'
-          ? `${melodyLabel} · ПРЕСЕТ МЭН`
-          : engineSnap.mode === 'standby'
+        engineSnap.mode === 'standby'
           ? `${sguSpec.shortName} · ГОТОВ`
           : `${sguSpec.shortName} · АКТИВНО`,
     };
@@ -1122,7 +910,6 @@ export default function App() {
     altTargetMode,
     activePhraseMeta,
     sguSpec,
-    melodyLabel,
   ]);
 
   const manIsLit = manPressed || (engineSnap.powered && (engineSnap.altActive || engineSnap.wolfActive));
@@ -1254,7 +1041,6 @@ export default function App() {
                 pttPressed={pttPressed}
                 analog={silverAnalog}
                 powerSlider={silverPower}
-                melodyLabel={melodyLabel}
                 flags={enabledFlags}
                 onVolumeChange={handleVolumeChange}
                 onSelectMode={handleSelectMode}
@@ -1554,42 +1340,6 @@ export default function App() {
                         </div>
                       </div>
                     </div>
-
-                    {/* Hazard 7007 MAN Button Preset Bar (Elina & Grach untouched) */}
-                    {sguSystem === 'hazard' && (
-                      <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleSelectMode('melody')}
-                          aria-pressed={engineSnap.powered && engineSnap.mode === 'melody'}
-                          className={`siren-btn flex-1 min-w-0 min-h-[40px] px-3 py-1.5 flex items-center justify-between gap-2 text-xs ${
-                            engineSnap.powered && engineSnap.mode === 'melody' ? 'active' : ''
-                          }`}
-                        >
-                          <span className="flex items-center gap-1.5 font-mono font-bold tracking-wider shrink-0">
-                            <Music className="w-3.5 h-3.5 text-[var(--sgu-line)] shrink-0" aria-hidden="true" />
-                            <span>ПРЕСЕТ МЭН</span>
-                          </span>
-                          <span className="font-mono text-[10.5px] text-white/75 truncate">
-                            {engineSnap.powered && engineSnap.mode === 'melody'
-                              ? `ИГРАЕТ · ${melodyLabel}`
-                              : melodyLabel}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic(8);
-                            setSettingsOpen(true);
-                          }}
-                          aria-label="Настроить пресеты кнопки Мэн"
-                          title="Настроить пресеты кнопки «Мэн»"
-                          className="siren-btn min-h-[40px] px-3 flex items-center justify-center shrink-0"
-                        >
-                          <Settings className="w-4 h-4 text-[var(--sgu-line)]" aria-hidden="true" />
-                        </button>
-                      </div>
-                    )}
                   </div>
             </div>
             )}
@@ -1727,40 +1477,6 @@ export default function App() {
                   })}
                 </div>
 
-                {/* MAN Button Preset Bar + Settings (works across Hazard, Silver, K-13, Элина, Грач) */}
-                <div className="pt-2 border-t border-white/10 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectMode('melody')}
-                    aria-pressed={engineSnap.powered && engineSnap.mode === 'melody'}
-                    className={`siren-btn flex-1 min-w-0 min-h-[40px] px-3 py-1.5 flex items-center justify-between gap-2 text-xs ${
-                      engineSnap.powered && engineSnap.mode === 'melody' ? 'active' : ''
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 font-mono font-bold tracking-wider shrink-0">
-                      <Music className="w-3.5 h-3.5 text-[var(--acc)] shrink-0" aria-hidden="true" />
-                      <span>ПРЕСЕТ КНОПКИ «МЭН»</span>
-                    </span>
-                    <span className="font-mono text-[10.5px] text-white/75 truncate">
-                      {engineSnap.powered && engineSnap.mode === 'melody'
-                        ? `ИГРАЕТ · ${melodyLabel}`
-                        : melodyLabel}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic(8);
-                      setSettingsOpen(true);
-                    }}
-                    aria-label="Настроить пресеты кнопки Мэн"
-                    title="Настроить пресеты кнопки «Мэн»"
-                    className="siren-btn min-h-[40px] px-3 flex items-center justify-center shrink-0"
-                  >
-                    <Settings className="w-4 h-4 text-[var(--acc)]" aria-hidden="true" />
-                  </button>
-                </div>
-
                 {activeTab === 'modes' && (
                   <button
                     type="button"
@@ -1788,18 +1504,6 @@ export default function App() {
                   </a>
                 )}
               </div>
-            </section>
-
-            {/* 4-Zone Pneumo Control Section */}
-            <section
-              aria-label="Пневмоподвеска"
-              className={activeTab === 'pneumo' ? 'block' : 'hidden lg:block'}
-            >
-              <PneumoControlPanel
-                audioEngine={pneumoEngine}
-                onHaptic={triggerHaptic}
-                stopSignal={pneumoStopSignal}
-              />
             </section>
 
             {/* Lightbar Section */}
@@ -2158,6 +1862,51 @@ export default function App() {
                       </div>
                     </>
                   )}
+                  {/* Add to Home Screen Quick Card inside Settings tab */}
+                  <div className="rounded-xl border border-white/12 bg-black/35 p-3 space-y-2">
+                    <div className="flex items-center gap-2.5">
+                      <img
+                        src="pwa-192x192.png"
+                        alt="Иконка Alpan 7007"
+                        className="w-10 h-10 rounded-xl border border-white/20 shrink-0 object-cover"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <span className="block text-xs font-extrabold text-white">
+                          Добавить на главный экран
+                        </span>
+                        <span className="block text-[11px] text-[var(--dim)]">
+                          {pwaInstall.isInstalled
+                            ? 'Уже установлено как приложение'
+                            : 'Быстрый запуск и стабильный звук'}
+                        </span>
+                      </div>
+                      {!pwaInstall.isInstalled && pwaInstall.isInstallable && (
+                        <button
+                          type="button"
+                          onClick={() => void pwaInstall.install()}
+                          className="siren-btn active px-3 py-1.5 text-xs flex items-center gap-1 shrink-0"
+                        >
+                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Добавить</span>
+                        </button>
+                      )}
+                    </div>
+                    {!pwaInstall.isInstalled && (
+                      <div className="text-[11px] text-white/80 leading-relaxed space-y-1">
+                        <p>
+                          <strong className="text-white">iPhone (Safari):</strong> нажми{' '}
+                          <span className="text-[var(--acc)] font-semibold">«Поделиться»</span> (квадрат со стрелкой вверх) →{' '}
+                          <span className="text-white font-semibold">«На экран Домой»</span> → «Добавить».
+                        </p>
+                        <p>
+                          <strong className="text-white">Android (Chrome):</strong> открой меню{' '}
+                          <span className="text-[var(--acc)] font-semibold">⋮</span> →{' '}
+                          <span className="text-white font-semibold">«Добавить на гл. экран»</span> или «Установить приложение».
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
                   <a
                     href={ALPAN_CHANNEL_URL}
                     target="_blank"
@@ -2187,13 +1936,12 @@ export default function App() {
       {/* Compact Mobile Bottom Navigation */}
       <nav
         aria-label="Разделы пульта"
-        className="bottom-dock lg:hidden fixed left-1/2 -translate-x-1/2 bottom-[calc(6px+env(safe-area-inset-bottom))] w-[min(440px,calc(100%-12px))] grid grid-cols-5 p-1 rounded-[18px] z-20"
+        className="bottom-dock lg:hidden fixed left-1/2 -translate-x-1/2 bottom-[calc(6px+env(safe-area-inset-bottom))] w-[min(420px,calc(100%-12px))] grid grid-cols-4 p-1 rounded-[18px] z-20"
       >
         {(
           [
             { id: 'siren', label: 'Сирена', icon: Radio, pro: false },
             { id: 'modes', label: 'СГУ', icon: Waves, pro: true },
-            { id: 'pneumo', label: 'Пневма', icon: Gauge, pro: false },
             { id: 'light', label: 'Свет', icon: Lightbulb, pro: true },
             { id: 'settings', label: 'Настройки', icon: Settings, pro: false },
           ] as const
@@ -2299,24 +2047,6 @@ export default function App() {
                 })}
               </div>
             </div>
-
-            {/* 0.5. MAN Button Presets & Custom Sequence Editor */}
-            <MelodyPresetsEditor
-              activePresetId={activeMelodyId}
-              notes={melodyNotes}
-              stepMs={melodyStepMs}
-              sharp={melodySharp}
-              isSweep={melodyIsSweep}
-              customPresets={customMelodyPresets}
-              isPlayingMelody={engineSnap.powered && engineSnap.mode === 'melody'}
-              onSelectPreset={handleSelectMelodyPreset}
-              onChangeNotes={handleChangeMelodyNotes}
-              onChangeStepMs={handleChangeMelodyStepMs}
-              onChangeSharp={handleChangeMelodySharp}
-              onSaveCustomPreset={handleSaveCustomMelodyPreset}
-              onDeleteCustomPreset={handleDeleteCustomMelodyPreset}
-              onTogglePlayMelody={() => handleSelectMode('melody')}
-            />
 
             {/* 1. Theme Switcher */}
             <div className="space-y-2 border-t border-white/10 pt-4">
@@ -2587,39 +2317,89 @@ export default function App() {
                   {wakeLock.enabled ? 'Вкл' : 'Выкл'}
                 </button>
               </div>
-            </div>
-
-            {/* 7. Single-File Export */}
-            <div className="space-y-2 border-t border-white/10 pt-4">
-              <h3 className="text-sm font-bold text-white">Весь сайт в 1 файле (index.html)</h3>
-              <div className="grid grid-cols-2 gap-2">
-                <a
-                  href="alpan-siren-7007-single.html"
-                  download="index.html"
-                  className="siren-btn active py-2.5 px-3 text-xs flex items-center justify-center gap-1.5 no-underline"
-                >
-                  <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Скачать</span>
-                </a>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <span className="block text-xs font-semibold text-white">Авто-приглушение (Ducking)</span>
+                  <span className="block text-[11px] text-[var(--dim)]">
+                    Приглушать основную сирену при MAN / HORN / PTT (по умолчанию выкл)
+                  </span>
+                </div>
                 <button
                   type="button"
-                  onClick={() => void handleCopySingleHtml()}
-                  className="siren-btn py-2.5 px-3 text-xs flex items-center justify-center gap-1.5"
+                  onClick={() => {
+                    const next = !duckingEnabled;
+                    setDuckingEnabled(next);
+                    storage.set('alpan_ducking', next ? '1' : '0');
+                    engineRef.current?.setDuckingEnabled(next);
+                  }}
+                  aria-pressed={duckingEnabled}
+                  className={`siren-btn px-4 py-1.5 text-xs min-h-[36px] ${
+                    duckingEnabled ? 'active' : ''
+                  }`}
                 >
-                  {singleCopied ? (
-                    <>
-                      <Check className="w-4 h-4 text-[var(--ok)] shrink-0" aria-hidden="true" />
-                      <span>Скопировано</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>Копировать код</span>
-                    </>
-                  )}
+                  {duckingEnabled ? 'Вкл' : 'Выкл'}
                 </button>
               </div>
-              {singleCopyError && <p className="text-xs text-rose-300">{singleCopyError}</p>}
+            </div>
+
+            {/* 7. Add to Home Screen (PWA) Guide + Icon Preview */}
+            <div className="space-y-3 border-t border-white/10 pt-4">
+              <div className="flex items-center gap-3">
+                <img
+                  src="pwa-192x192.png"
+                  alt="Иконка приложения Alpan 7007"
+                  className="w-12 h-12 rounded-2xl border border-white/20 shadow-[0_6px_16px_rgba(0,0,0,0.5)] shrink-0 object-cover"
+                />
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+                    <Smartphone className="w-4 h-4 text-[var(--acc)] shrink-0" aria-hidden="true" />
+                    <span>Добавить на главный экран</span>
+                  </h3>
+                  <p className="text-[11px] text-[var(--dim)] mt-0.5 leading-snug">
+                    {pwaInstall.isInstalled
+                      ? 'Приложение уже установлено на экран Домой.'
+                      : 'Установи пульт как отдельное приложение с иконкой — работает без браузерной строки и стабильнее поверх музыки.'}
+                  </p>
+                </div>
+              </div>
+
+              {!pwaInstall.isInstalled && pwaInstall.isInstallable && (
+                <button
+                  type="button"
+                  onClick={() => void pwaInstall.install()}
+                  className="siren-btn active w-full py-2.5 px-3 text-xs flex items-center justify-center gap-2"
+                >
+                  <Download className="w-4 h-4" aria-hidden="true" />
+                  <span>Установить на главный экран</span>
+                </button>
+              )}
+
+              {!pwaInstall.isInstalled && (
+                <div className="space-y-2 rounded-xl border border-white/10 bg-black/35 p-3 text-[11px] text-white/80 leading-relaxed">
+                  <div>
+                    <p className="font-bold text-white flex items-center gap-1.5 mb-1">
+                      <Share className="w-3.5 h-3.5 text-[var(--acc)] shrink-0" aria-hidden="true" />
+                      <span>На iPhone / iPad (через Safari):</span>
+                    </p>
+                    <ol className="list-decimal pl-4 space-y-0.5">
+                      <li>Открой сайт именно в браузере <strong className="text-white">Safari</strong>.</li>
+                      <li>Нажми кнопку <strong className="text-white">«Поделиться»</strong> (квадрат со стрелкой вверх внизу экрана).</li>
+                      <li>Прокрути вниз и нажми <strong className="text-white">«На экран «Домой»»</strong> → <strong className="text-[var(--acc)]">«Добавить»</strong>.</li>
+                    </ol>
+                  </div>
+                  <div className="pt-2 border-t border-white/10">
+                    <p className="font-bold text-white mb-1">На Android (через Chrome):</p>
+                    <ol className="list-decimal pl-4 space-y-0.5">
+                      <li>Нажми на три точки <strong className="text-white">⋮</strong> в правом верхнем углу браузера.</li>
+                      <li>Выбери <strong className="text-white">«Добавить на гл. экран»</strong> или <strong className="text-white">«Установить приложение»</strong>.</li>
+                    </ol>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-[11px] text-[var(--dim)] leading-relaxed">
+              Hazard 7007 и К-13 используют реальные рупорные звуки, физику MAN и мягкий хвост SHORT. Элина и Грач без изменений.
             </div>
 
             <a

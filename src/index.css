@@ -560,7 +560,7 @@ body.siren-active .bg-mesh::after {
   box-shadow: 0 0 14px rgba(233, 190, 24, 0.28);
 }
 
-/* Solid Gold Preset/Active Accent Button (for Pneumo Presets & Active Compressor) */
+/* Solid Gold Preset/Active Accent Button */
 .siren-btn.gold-solid {
   background: linear-gradient(180deg, #f5ce2c 0%, #d4a308 100%);
   border-color: #fde047;

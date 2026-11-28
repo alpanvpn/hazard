@@ -39,8 +39,8 @@
     5: 'melody',
   };
 
-  // MAN sweep (standard 600 <-> 1700 Hz manual siren curve)
-  const MAN = { lo: 600, hi: 1700, up: 3.00, down: 3.10, resetPause: 1.35 };
+  // MAN sweep (authentic staccato/ramp manual siren curve matching hardware video)
+  const MAN = { lo: 505, hi: 1785, up: 2.15, down: 2.35, resetPause: 2.80 };
 
   // Rich 100W Under-Hood SGU Compression-Horn Driver Wavetable
   // Authentic brassy compression-horn harmonic balance (not a thin pure sine wave)
@@ -280,9 +280,9 @@
       this.gm = 1;
 
       const k = (sec) => 1 - Math.exp(-1 / (sec * sr));
-      this.kAmp = k(0.0032);
+      this.kAmp = k(0.0028);
       this.kAmpOff = k(0.009);
-      this.kAmpCut = k(0.006);
+      this.kAmpCut = k(0.0048);
       this.kFastSwitch = k(0.0032);
       this.kHornOn = k(0.0018);
       this.kHornOff = k(0.0042);
@@ -784,8 +784,8 @@
           }
         } else if (how === 3) {
           activeWant = '';
-          if (this.mf > MAN.lo) {
-            this.mf = Math.max(MAN.lo, this.mf * Math.pow(0.92, dt));
+          if (this.manIdleT > 1.2 && this.mf > MAN.lo) {
+            this.mf = Math.max(MAN.lo, this.mf * Math.exp(-dt / 0.85));
           }
         } else if (how === 4) {
           const pNorm = Math.min(1, this.shortT / 0.21);
@@ -874,7 +874,7 @@
             const pcm = entry.pcm;
             const tLs = entry.ls || 0;
             const tLe = Math.min(pcm.length, entry.le || pcm.length);
-            const tXf = tLe - tLs > 600 ? 96 : 48;
+            const tXf = tLs === 0 && tLe === pcm.length ? 0 : tLe - tLs > 600 ? 96 : 48;
             const step = this.f / entry.hz;
             if (this.tonePos < tLs && tLs > 0 && tLe - tLs > 256) this.tonePos = tLs;
             y = readSeamless(pcm, this.tonePos, tLs, tLe, tXf) * this.amp * melAccent;

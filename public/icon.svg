@@ -1,23 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="50%" r="70%">
-      <stop offset="0%" stop-color="#141a29"/>
-      <stop offset="100%" stop-color="#05070d"/>
+    <radialGradient id="bg" cx="50%" cy="50%" r="72%">
+      <stop offset="0%" stop-color="#171d2b"/>
+      <stop offset="100%" stop-color="#06080e"/>
     </radialGradient>
-    <radialGradient id="redGlow" cx="25%" cy="40%" r="55%">
-      <stop offset="0%" stop-color="#ff3b4e" stop-opacity="0.55"/>
+    <linearGradient id="metal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e2e8f0"/>
+      <stop offset="50%" stop-color="#94a3b8"/>
+      <stop offset="100%" stop-color="#475569"/>
+    </linearGradient>
+    <radialGradient id="redGlow" cx="28%" cy="28%" r="48%">
+      <stop offset="0%" stop-color="#ff3b4e" stop-opacity="0.5"/>
       <stop offset="100%" stop-color="#ff3b4e" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="blueGlow" cx="75%" cy="40%" r="55%">
-      <stop offset="0%" stop-color="#2f7bff" stop-opacity="0.55"/>
+    <radialGradient id="blueGlow" cx="72%" cy="28%" r="48%">
+      <stop offset="0%" stop-color="#2f7bff" stop-opacity="0.5"/>
       <stop offset="100%" stop-color="#2f7bff" stop-opacity="0"/>
     </radialGradient>
   </defs>
   <rect width="512" height="512" rx="112" fill="url(#bg)"/>
   <rect width="512" height="512" rx="112" fill="url(#redGlow)"/>
   <rect width="512" height="512" rx="112" fill="url(#blueGlow)"/>
-  <circle cx="256" cy="256" r="168" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.85)" stroke-width="14"/>
-  <circle cx="256" cy="256" r="134" fill="#141824" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
-  <rect x="245" y="128" width="22" height="82" rx="11" fill="#ffd46b"/>
-  <circle cx="256" cy="256" r="18" fill="#ffd46b"/>
+  <rect x="44" y="44" width="424" height="424" rx="88" fill="#0d111a" stroke="url(#metal)" stroke-width="10"/>
+  <path d="M 108 178 A 164 164 0 0 1 246 92" fill="none" stroke="#ff3b4e" stroke-width="12" stroke-linecap="round"/>
+  <path d="M 266 92 A 164 164 0 0 1 404 178" fill="none" stroke="#3898ff" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="256" cy="264" r="138" fill="#131823" stroke="url(#metal)" stroke-width="12"/>
+  <circle cx="256" cy="264" r="102" fill="none" stroke="#f59e0b" stroke-width="10" stroke-dasharray="480 160" stroke-dashoffset="-110" stroke-linecap="round"/>
+  <rect x="247" y="158" width="18" height="48" rx="9" fill="#fbbf24"/>
+  <circle cx="256" cy="264" r="14" fill="#fbbf24"/>
 </svg>
