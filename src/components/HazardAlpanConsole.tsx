@@ -1,8 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Settings } from 'lucide-react';
 import type { SirenMode } from '../audio/sirenEngine';
 import { FlagId, RegionFlags, SiteUrlLink } from './RegionFlags';
 import { RotaryKnob } from './RotaryKnob';
+
+const ALPAN_REL_SRC = 'assets/aistudio/IMG_0367_54048fff.PNG';
+const ALPAN_ROOT_SRC = '/assets/aistudio/IMG_0367_54048fff.PNG';
+const ALPAN_BUST_SRC = '/assets/aistudio/IMG_0367_54048fff.PNG?v=2';
 
 interface HazardAlpanConsoleProps {
   powered: boolean;
@@ -125,6 +129,16 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
   onOpenSettings,
   onPickRadioFile,
 }) => {
+  const [imgSrc, setImgSrc] = useState<string>(ALPAN_REL_SRC);
+
+  const handleImgError = () => {
+    if (imgSrc === ALPAN_REL_SRC) {
+      setImgSrc(ALPAN_ROOT_SRC);
+    } else if (imgSrc === ALPAN_ROOT_SRC) {
+      setImgSrc(ALPAN_BUST_SRC);
+    }
+  };
+
   const modeIndex = Math.max(
     0,
     ALPAN_MODES.findIndex((m) => m.mode === mode)
@@ -228,8 +242,11 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
           }}
         >
           <img
-            src="/assets/aistudio/IMG_0367_54048fff.PNG"
+            src={imgSrc}
             alt="Пульт HAZARD ALPAN 7007"
+            loading="eager"
+            decoding="async"
+            onError={handleImgError}
             draggable={false}
             className="w-full h-full object-fill pointer-events-none select-none"
           />

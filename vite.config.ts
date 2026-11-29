@@ -20,6 +20,7 @@ export default defineConfig(() => {
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
           'assets/aistudio/image_a1953bb7.png',
+          'assets/aistudio/IMG_0367_54048fff.PNG',
           'hazard-worklet.js',
           'sounds/meta.json',
           'sounds/*.wav',
@@ -29,6 +30,7 @@ export default defineConfig(() => {
           'sounds/phrases/*.mp3',
           'sounds/model/meta.json',
           'sounds/model/hazard/*.wav',
+          'sounds/model/alpan/*.wav',
           'sounds/model/k13/*.wav',
         ],
         manifest: {
@@ -64,8 +66,9 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,wav,json,mp3,ogg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,PNG,svg,wav,json,mp3,ogg,woff,woff2}'],
           globIgnores: ['**/alpan-siren-7007-single.html'],
+          navigateFallbackDenylist: [/\/assets\//, /\/sounds\//, /\.(?:png|PNG|wav|mp3|js|json|svg)$/],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         },
         devOptions: {
