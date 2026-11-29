@@ -28,9 +28,11 @@ import {
   SirenMode,
 } from './audio/sirenEngine';
 import { DagestanEagleSticker } from './components/DagestanEagleSticker';
+import { HazardAlpanConsole } from './components/HazardAlpanConsole';
 import { HazardSilverConsole } from './components/HazardSilverConsole';
 import { K13Console } from './components/K13Console';
 import { LiveHzReadout, LiveLedBar } from './components/LevelTelemetry';
+import { ManSettingsPanel } from './components/ManSettingsPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import {
   BrandWatermark,
@@ -44,7 +46,13 @@ import {
 import { RotaryKnob } from './components/RotaryKnob';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useWakeLock } from './hooks/useWakeLock';
-import { SGU_LIST, SGU_SYSTEMS, SguSystemId } from './types/sgu';
+import {
+  DEFAULT_MAN_CONFIG,
+  type ManPresetConfig,
+  SGU_LIST,
+  SGU_SYSTEMS,
+  type SguSystemId,
+} from './types/sgu';
 
 type TabId = 'siren' | 'modes' | 'light' | 'settings';
 type LightMode = '' | 'r' | 'w' | 'a';
@@ -290,6 +298,32 @@ export default function App() {
     () => storage.get('alpan_ducking') === '1'
   );
 
+  const [manConfig, setManConfig] = useState<ManPresetConfig>(() => {
+    try {
+      const raw = storage.get('alpan_man_config_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<ManPresetConfig>;
+        if (parsed && typeof parsed.presetId === 'string') {
+          const steps =
+            Array.isArray(parsed.steps) && parsed.steps.length >= 2
+              ? parsed.steps.map((n) => Math.round(Math.max(300, Math.min(2500, Number(n) || 600))))
+              : [...DEFAULT_MAN_CONFIG.steps];
+          return {
+            presetId: parsed.presetId,
+            fMin: Math.round(Math.max(300, Math.min(2200, Number(parsed.fMin) || 505))),
+            fMax: Math.round(Math.max(350, Math.min(2500, Number(parsed.fMax) || 1785))),
+            speed: Math.max(0.5, Math.min(2.5, Number(parsed.speed) || 1)),
+            steps,
+            transition: parsed.transition === 'step' ? 'step' : 'glide',
+          };
+        }
+      }
+    } catch {
+      // Ignore parse errors
+    }
+    return { ...DEFAULT_MAN_CONFIG, steps: [...DEFAULT_MAN_CONFIG.steps] };
+  });
+
   const [manPressed, setManPressed] = useState(false);
   const [pulsarPressed, setPulsarPressed] = useState(false);
   const [hornPressed, setHornPressed] = useState(false);
@@ -309,9 +343,10 @@ export default function App() {
     hz: 0,
     hornActive: false,
     wolfActive: false,
+    pulsarActive: false,
     sounding: false,
     loadedCount: 0,
-    totalCount: 34,
+    totalCount: 35,
     audioState: 'uninitialized',
     sessionType: 'playback',
     micOn: false,
@@ -375,6 +410,7 @@ export default function App() {
     engine.setSguSystem(sguSystem);
     engine.setManSiren(manSiren);
     engine.setManStyle(manStyle);
+    engine.setManConfig(manConfig);
     engine.setBeepEnabled(beepEnabled);
     engine.setMicDb(micDb);
     engine.setVolume(volume);
@@ -449,6 +485,7 @@ export default function App() {
         engineSnap.sounding ||
         manPressed ||
         pulsarPressed ||
+        engineSnap.pulsarActive ||
         engineSnap.wolfActive ||
         (engineSnap.mode !== 'standby' &&
           engineSnap.mode !== 'pa' &&
@@ -458,6 +495,7 @@ export default function App() {
       engineSnap.mode,
       engineSnap.hornActive,
       engineSnap.sounding,
+      engineSnap.pulsarActive,
       engineSnap.wolfActive,
       hornPressed,
       manPressed,
@@ -721,7 +759,7 @@ export default function App() {
     triggerHaptic(12);
     setK13ShortLit(true);
     if (k13ShortTimerRef.current !== null) window.clearTimeout(k13ShortTimerRef.current);
-    k13ShortTimerRef.current = window.setTimeout(() => setK13ShortLit(false), 260);
+    k13ShortTimerRef.current = window.setTimeout(() => setK13ShortLit(false), 480);
     void engineRef.current?.triggerShort();
   };
 
@@ -853,6 +891,26 @@ export default function App() {
     [engineSnap.activePhrase]
   );
 
+  const handleManConfigChange = (next: ManPresetConfig) => {
+    setManConfig(next);
+    storage.set('alpan_man_config_v1', JSON.stringify(next));
+    engineRef.current?.setManConfig(next);
+  };
+
+  const handleManSirenChange = (next: ManSirenBehavior) => {
+    setManSiren(next);
+    storage.set('alpan_man_mode', next);
+    engineRef.current?.setManSiren(next);
+    triggerHaptic(8);
+  };
+
+  const handleManStyleChange = (next: ManStandbyStyle) => {
+    setManStyle(next);
+    storage.set('alpan_man_style', next);
+    engineRef.current?.setManStyle(next);
+    triggerHaptic(8);
+  };
+
   const altTargetMode = useMemo(() => ALT_MODE_MAP[engineSnap.mode], [engineSnap.mode]);
   const displayStatus = useMemo(() => {
     if (!engineSnap.powered) {
@@ -861,7 +919,7 @@ export default function App() {
     if (hornPressed || engineSnap.hornActive) {
       return { title: sguSpec.hornLabel, subtitle: sguSpec.shortName };
     }
-    if (pulsarPressed) {
+    if (pulsarPressed || engineSnap.pulsarActive) {
       return { title: 'PULSAR', subtitle: sguSpec.shortName };
     }
     if (k13ShortLit) {
@@ -912,7 +970,9 @@ export default function App() {
     sguSpec,
   ]);
 
-  const manIsLit = manPressed || (engineSnap.powered && (engineSnap.altActive || engineSnap.wolfActive));
+  const manIsLit =
+    manPressed ||
+    (engineSnap.powered && (engineSnap.altActive || engineSnap.wolfActive || engineSnap.pulsarActive));
   const hornIsLit = hornPressed || engineSnap.hornActive;
   const k13SirenActive = engineSnap.powered && K13_MODES.includes(engineSnap.mode);
 
@@ -990,8 +1050,8 @@ export default function App() {
             aria-label="Пульт сирены"
             className={activeTab === 'siren' ? 'block' : 'hidden lg:block'}
           >
-            {/* Status + Isolated Live LED Meter Bar (shown above Classic Hazard, K-13, Элина, Грач; Silver Hazard has its own LCD & PWR/OUT header) */}
-            {sguSystem !== 'hazard_silver' && (
+            {/* Status + Isolated Live LED Meter Bar (shown above Classic Hazard, K-13, Элина, Грач; Silver & Alpan have dedicated HUD headers) */}
+            {sguSystem !== 'hazard_silver' && sguSystem !== 'hazard_alpan' && (
               <div className="panel-surface px-3.5 py-2 mb-2 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p
@@ -1025,7 +1085,41 @@ export default function App() {
               </div>
             )}
 
-            {sguSystem === 'hazard_silver' ? (
+            {sguSystem === 'hazard_alpan' ? (
+              <HazardAlpanConsole
+                powered={engineSnap.powered}
+                sounding={engineSnap.sounding}
+                mode={engineSnap.mode}
+                altActive={engineSnap.altActive}
+                altTargetMode={altTargetMode}
+                pulsarActive={engineSnap.pulsarActive}
+                wolfActive={engineSnap.wolfActive}
+                volume={volume}
+                radioName={engineSnap.radioName}
+                manStyle={manStyle}
+                manPressed={manPressed}
+                hornPressed={hornPressed}
+                hornActive={engineSnap.hornActive}
+                pttPressed={pttPressed}
+                flags={enabledFlags}
+                onVolumeChange={handleVolumeChange}
+                onSelectMode={handleSelectMode}
+                onToggleManStyle={() =>
+                  handleManStyleChange(manStyle === 'wolf' ? 'siren' : 'wolf')
+                }
+                onManDown={onManDown}
+                onManUp={onManUp}
+                onHornDown={onHornDown}
+                onHornUp={onHornUp}
+                onPttDown={(e) => void onPttDown(e)}
+                onPttUp={onPttUp}
+                onOpenSettings={() => {
+                  triggerHaptic(8);
+                  setSettingsOpen(true);
+                }}
+                onPickRadioFile={() => radioInputRef.current?.click()}
+              />
+            ) : sguSystem === 'hazard_silver' ? (
               <HazardSilverConsole
                 powered={engineSnap.powered}
                 sounding={engineSnap.sounding}
@@ -1690,6 +1784,18 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Compact Assembled MAN Settings inside Settings Tab */}
+                <div className="border-t border-white/10 pt-3">
+                  <ManSettingsPanel
+                    manConfig={manConfig}
+                    manSiren={manSiren}
+                    manStyle={manStyle}
+                    onChangeConfig={handleManConfigChange}
+                    onChangeManSiren={handleManSirenChange}
+                    onChangeManStyle={handleManStyleChange}
+                  />
+                </div>
+
                 {/* Open Full Hardware Settings Modal + Quick File Picker */}
                 <div className="grid grid-cols-2 gap-2 border-t border-white/10 pt-3">
                   <button
@@ -2136,59 +2242,16 @@ export default function App() {
               </p>
             </div>
 
-            {/* 3. MAN button behavior */}
-            <div className="space-y-3 border-t border-white/10 pt-4">
-              <h3 className="text-sm font-bold text-white">Кнопка MAN / СМЕНА</h3>
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setManSiren('hold');
-                    storage.set('alpan_man_mode', 'hold');
-                    engineRef.current?.setManSiren('hold');
-                  }}
-                  className={`siren-btn py-2.5 px-3 text-xs ${manSiren === 'hold' ? 'active' : ''}`}
-                >
-                  Пока держишь
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setManSiren('toggle');
-                    storage.set('alpan_man_mode', 'toggle');
-                    engineRef.current?.setManSiren('toggle');
-                  }}
-                  className={`siren-btn py-2.5 px-3 text-xs ${manSiren === 'toggle' ? 'active' : ''}`}
-                >
-                  Переключает тон
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setManStyle('siren');
-                    storage.set('alpan_man_style', 'siren');
-                    engineRef.current?.setManStyle('siren');
-                  }}
-                  className={`siren-btn py-2.5 px-3 text-xs ${manStyle === 'siren' ? 'active' : ''}`}
-                >
-                  Ручная сирена
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setManStyle('wolf');
-                    storage.set('alpan_man_style', 'wolf');
-                    engineRef.current?.setManStyle('wolf');
-                  }}
-                  className={`siren-btn py-2.5 px-3 text-xs ${manStyle === 'wolf' ? 'active' : ''}`}
-                >
-                  «Волк»
-                </button>
-              </div>
+            {/* 3. MAN Settings & Behavior */}
+            <div className="border-t border-white/10 pt-4">
+              <ManSettingsPanel
+                manConfig={manConfig}
+                manSiren={manSiren}
+                manStyle={manStyle}
+                onChangeConfig={handleManConfigChange}
+                onChangeManSiren={handleManSirenChange}
+                onChangeManStyle={handleManStyleChange}
+              />
             </div>
 
             {/* 4. PTT Mic gain */}
@@ -2399,7 +2462,7 @@ export default function App() {
             </div>
 
             <div className="rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-[11px] text-[var(--dim)] leading-relaxed">
-              Hazard 7007 и К-13 используют реальные рупорные звуки, физику MAN и мягкий хвост SHORT. Элина и Грач без изменений.
+              Hazard 7007, HAZARD ALPAN и К-13 используют реальные рупорные звуки, физику MAN и мягкий хвост SHORT. Элина и Грач без изменений.
             </div>
 
             <a
@@ -2549,7 +2612,7 @@ export default function App() {
                       {lockTargetSection ? `Как открыть раздел «${lockTargetSection}»` : 'Открыть доступ к СГУ, Свет и FX'}
                     </h2>
                     <p className="text-xs text-[var(--acc)] font-semibold mt-0.5">
-                      Открывает сразу: пульты СГУ «Hazard Silver», «K-13», «Элина Смерч» и «Грач», свет и усиление FX
+                      Открывает сразу: пульты СГУ «Hazard Silver», «HAZARD ALPAN», «K-13», «Элина Смерч» и «Грач», свет и усиление FX
                     </p>
                   </div>
                   <button

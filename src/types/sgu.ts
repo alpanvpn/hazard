@@ -1,6 +1,122 @@
 import type { SirenMode } from '../audio/sirenEngine';
 
-export type SguSystemId = 'hazard' | 'hazard_silver' | 'k13' | 'elina' | 'grach';
+export type SguSystemId =
+  | 'hazard'
+  | 'hazard_silver'
+  | 'hazard_alpan'
+  | 'k13'
+  | 'elina'
+  | 'grach';
+
+export type ManPresetId =
+  | 'standard'
+  | 'wave_600_1000_800_1200'
+  | 'rhythm_600_800_600_1200'
+  | 'patrol_650_1400'
+  | 'bass_480_1150'
+  | 'double_peak'
+  | 'custom';
+
+export type ManTransitionStyle = 'glide' | 'step';
+
+export interface ManPresetConfig {
+  presetId: ManPresetId;
+  fMin: number;
+  fMax: number;
+  speed: number; // 0.5 .. 2.5 multiplier (1.0 = standard 2.15s up / 2.35s down)
+  steps: number[];
+  transition: ManTransitionStyle;
+}
+
+export interface ManPresetMeta {
+  id: ManPresetId;
+  label: string;
+  hint: string;
+  config: ManPresetConfig;
+}
+
+export const MAN_PRESETS: ManPresetMeta[] = [
+  {
+    id: 'standard',
+    label: 'Стандарт',
+    hint: '505–1785 Гц · >350 мс → PULSAR',
+    config: {
+      presetId: 'standard',
+      fMin: 505,
+      fMax: 1785,
+      speed: 1.0,
+      steps: [505, 1785],
+      transition: 'glide',
+    },
+  },
+  {
+    id: 'wave_600_1000_800_1200',
+    label: '600→1000→800→1200',
+    hint: 'Перелив сирены по точкам',
+    config: {
+      presetId: 'wave_600_1000_800_1200',
+      fMin: 600,
+      fMax: 1200,
+      speed: 1.45,
+      steps: [600, 1000, 800, 1200, 800],
+      transition: 'glide',
+    },
+  },
+  {
+    id: 'rhythm_600_800_600_1200',
+    label: '600–800–600–1200',
+    hint: 'Быстрые ступеньки',
+    config: {
+      presetId: 'rhythm_600_800_600_1200',
+      fMin: 600,
+      fMax: 1200,
+      speed: 1.65,
+      steps: [600, 800, 600, 1200],
+      transition: 'step',
+    },
+  },
+  {
+    id: 'patrol_650_1400',
+    label: 'Патруль 650–1400',
+    hint: 'Быстрая волна',
+    config: {
+      presetId: 'patrol_650_1400',
+      fMin: 650,
+      fMax: 1400,
+      speed: 1.4,
+      steps: [650, 1250, 780, 1400],
+      transition: 'glide',
+    },
+  },
+  {
+    id: 'bass_480_1150',
+    label: 'Низкий 480–1150',
+    hint: 'Глубокий бас рупора',
+    config: {
+      presetId: 'bass_480_1150',
+      fMin: 480,
+      fMax: 1150,
+      speed: 1.15,
+      steps: [480, 1150, 620, 980],
+      transition: 'glide',
+    },
+  },
+  {
+    id: 'double_peak',
+    label: 'Двойной пик',
+    hint: '580 → 1300 → 850 → 1650',
+    config: {
+      presetId: 'double_peak',
+      fMin: 580,
+      fMax: 1650,
+      speed: 1.35,
+      steps: [580, 1300, 850, 1650],
+      transition: 'glide',
+    },
+  },
+];
+
+export const DEFAULT_MAN_CONFIG: ManPresetConfig = MAN_PRESETS[0].config;
 
 export interface SguSystemSpec {
   id: SguSystemId;
@@ -23,7 +139,6 @@ export interface SguSystemSpec {
 /**
  * Единый массив кнопок пульта K-13 (по видео 2: 2 квадратные кнопки сверху,
  * тонкая белая линия-разделитель, 3 квадратные кнопки снизу + круглая кнопка PULSAR справа).
- * Любую подпись или действие можно отредактировать здесь в одном месте.
  */
 export interface K13ButtonConfig {
   id: 'short' | 'horn' | 'pulsar' | 'siren' | 'manual' | 'mode';
@@ -82,6 +197,27 @@ export const SGU_SYSTEMS: Record<SguSystemId, SguSystemSpec> = {
       { mode: 'yelp', label: 'YELP' },
       { mode: 'wail', label: 'WAIL' },
       { mode: 'standby', label: 'STBY' },
+      { mode: 'pa', label: 'PA' },
+      { mode: 'radio', label: 'RADIO' },
+    ],
+  },
+  hazard_alpan: {
+    id: 'hazard_alpan',
+    name: 'HAZARD ALPAN',
+    shortName: 'HAZARD ALPAN',
+    brandTop: 'Alpan VPN',
+    brandBottom: 'HAZARD',
+    modelCode: '7007',
+    tagline: 'Чёрно-красный корпус · Орёл Alpan · WOLF / MAN / HORN / PULSAR',
+    accentColor: '#ef4444',
+    manLabel: 'MAN',
+    hornLabel: 'HORN',
+    pttLabel: 'PTT',
+    modes: [
+      { mode: 'standby', label: 'STANDBY' },
+      { mode: 'wail', label: 'WAIL' },
+      { mode: 'yelp', label: 'YELP' },
+      { mode: 'hilo', label: 'HILO' },
       { mode: 'pa', label: 'PA' },
       { mode: 'radio', label: 'RADIO' },
     ],
@@ -154,6 +290,7 @@ export const SGU_SYSTEMS: Record<SguSystemId, SguSystemSpec> = {
 export const SGU_LIST: SguSystemSpec[] = [
   SGU_SYSTEMS.hazard,
   SGU_SYSTEMS.hazard_silver,
+  SGU_SYSTEMS.hazard_alpan,
   SGU_SYSTEMS.k13,
   SGU_SYSTEMS.elina,
   SGU_SYSTEMS.grach,

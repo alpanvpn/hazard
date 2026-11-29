@@ -2,6 +2,7 @@ import React, { useMemo, useRef } from 'react';
 
 interface RotaryKnobProps {
   size?: 'sm' | 'lg';
+  fluid?: boolean;
   value: number; // 0..1
   steps?: number; // 0 = continuous, >0 = discrete steps
   hideTicks?: boolean;
@@ -9,11 +10,13 @@ interface RotaryKnobProps {
   onChange: (nextVal: number) => void;
   ariaLabel: string;
   displayText?: string;
-  variant?: 'dark' | 'silver';
+  variant?: 'dark' | 'silver' | 'alpan';
+  customAngles?: number[];
 }
 
 export const RotaryKnob: React.FC<RotaryKnobProps> = ({
   size = 'lg',
+  fluid = false,
   value,
   steps = 0,
   hideTicks = false,
@@ -22,6 +25,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
   ariaLabel,
   displayText,
   variant = 'dark',
+  customAngles,
 }) => {
   const dialRef = useRef<HTMLDivElement | null>(null);
   const activePointerId = useRef<number | null>(null);
@@ -29,9 +33,18 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
   const startPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const lastSnappedRef = useRef<number>(value);
 
-  // -135..+135 for volume; -125..+125 for 6-position circular horseshoe selector
+  // -135..+135 for volume; -125..+125 (or customAngles) for discrete mode selector
   const maxArc = steps > 0 ? 125 : 135;
-  const angle = value * (maxArc * 2) - maxArc;
+  const angle = useMemo(() => {
+    if (customAngles && customAngles.length > 1 && steps > 0) {
+      const idx = Math.min(
+        customAngles.length - 1,
+        Math.max(0, Math.round(value * (customAngles.length - 1)))
+      );
+      return customAngles[idx];
+    }
+    return value * (maxArc * 2) - maxArc;
+  }, [customAngles, steps, value, maxArc]);
 
   const ticks = useMemo(() => {
     if (hideTicks) return [];
@@ -119,9 +132,10 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
   };
 
   const isSmall = size === 'sm';
+  const sizeClass = fluid ? 'dial-fluid' : isSmall ? 'dial-sm' : 'dial-lg';
 
   return (
-    <div className={`dial-stage ${isSmall ? 'dial-sm' : 'dial-lg'} no-select`}>
+    <div className={`dial-stage ${sizeClass} no-select`}>
       {ticks.length > 0 && (
         <div className="dial-ticks" aria-hidden="true">
           {ticks.map((t, idx) => (
@@ -149,14 +163,24 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
         onPointerCancel={onPointerEnd}
         onLostPointerCapture={onPointerEnd}
         onKeyDown={onKeyDown}
-        className={`dial ${isSmall ? 'dial-sm' : 'dial-lg'} ${
-          variant === 'silver' ? 'dial-silver' : ''
+        className={`dial ${sizeClass} ${
+          variant === 'silver'
+            ? 'dial-silver'
+            : variant === 'alpan'
+            ? 'dial-alpan'
+            : ''
         }`}
       >
         <div className="dial-knurl" aria-hidden="true" />
         <div className="dial-cap" aria-hidden="true" />
         <div className="dial-rotor" style={{ transform: `rotate(${angle}deg)` }}>
-          <span className="dial-needle" />
+          {variant === 'alpan' ? (
+            <div className="dial-alpan-bar">
+              <span className="dial-alpan-dot" />
+            </div>
+          ) : (
+            <span className="dial-needle" />
+          )}
         </div>
       </div>
     </div>

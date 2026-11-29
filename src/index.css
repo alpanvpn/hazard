@@ -40,6 +40,7 @@
 /* SGU Hardware Accent Overrides */
 [data-sgu="hazard"]        { --sgu-line: #e9be18; --sgu-label: #f4cc2a; }
 [data-sgu="hazard_silver"] { --sgu-line: #ff7a18; --sgu-label: #ff9a3c; }
+[data-sgu="hazard_alpan"]  { --sgu-line: #ef2b24; --sgu-label: #f87171; }
 [data-sgu="k13"]           { --sgu-line: #f59e0b; --sgu-label: #fbbf24; }
 [data-sgu="elina"]         { --sgu-line: #38bdf8; --sgu-label: #7dd3fc; }
 [data-sgu="grach"]         { --sgu-line: #f87171; --sgu-label: #fca5a5; }
@@ -271,6 +272,7 @@ body.siren-active .bg-mesh::after {
 }
 .dial-stage.dial-sm { width: 104px; height: 104px; }
 .dial-stage.dial-lg { width: 100px; height: 100px; }
+.dial-stage.dial-fluid { width: 100%; height: 100%; }
 
 .dial-ticks {
   position: absolute;
@@ -306,6 +308,7 @@ body.siren-active .bg-mesh::after {
 }
 .dial.dial-sm { width: 82px; height: 82px; }
 .dial.dial-lg { width: 94px; height: 94px; }
+.dial.dial-fluid { width: 100%; height: 100%; }
 .dial:active { cursor: grabbing; }
 
 .dial-knurl {
@@ -910,6 +913,132 @@ body.gated #app-shell {
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9);
 }
 
+/* ============================================================
+   HAZARD ALPAN: Real PNG Overlay Controls (IMG_0367)
+   ============================================================ */
+.dial.dial-alpan {
+  background: #0c0d10;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.88);
+}
+.dial.dial-alpan .dial-knurl {
+  inset: 0;
+  background: repeating-conic-gradient(
+    from -4deg,
+    #2d3139 0deg 10deg,
+    #0e1014 10deg 22.5deg
+  );
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+}
+.dial.dial-alpan .dial-cap {
+  inset: 9%;
+  background: radial-gradient(circle at 38% 30%, #24272f 0%, #16181e 58%, #0b0c10 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.dial-alpan-bar {
+  position: absolute;
+  left: 50%;
+  top: 8%;
+  bottom: 8%;
+  width: 17%;
+  transform: translateX(-50%);
+  border-radius: 5px;
+  background: linear-gradient(90deg, #1b1e25 0%, #2c303a 48%, #111317 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.9),
+    inset 0 1px 1px rgba(255, 255, 255, 0.22);
+}
+.dial-alpan-dot {
+  position: absolute;
+  left: 50%;
+  top: 8%;
+  width: 56%;
+  aspect-ratio: 1 / 1;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: #f8fafc;
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.65);
+}
+
+.alpan-hud-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(24, 27, 34, 0.94) 0%, rgba(11, 13, 17, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+}
+
+.alpan-png-ptt {
+  position: absolute;
+  border-radius: 8px;
+  background: transparent;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+.alpan-png-ptt.lit {
+  border-color: rgba(239, 43, 36, 0.85);
+  background: rgba(239, 43, 36, 0.16);
+  box-shadow: 0 0 18px rgba(239, 43, 36, 0.65);
+}
+
+.alpan-png-led {
+  position: absolute;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition: background 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;
+}
+.alpan-png-led.dim {
+  background: rgba(28, 7, 7, 0.88);
+  border: 1px solid rgba(90, 18, 18, 0.7);
+}
+.alpan-png-led.lit {
+  background: radial-gradient(circle at 42% 38%, #ff9999 0%, #ef2b24 55%, #b91c1c 100%);
+  box-shadow:
+    0 0 12px 3px rgba(239, 43, 36, 0.95),
+    0 0 4px #ffffff;
+}
+
+.alpan-png-key {
+  position: absolute;
+  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.06s ease, background 0.08s ease, box-shadow 0.08s ease;
+}
+.alpan-png-key:active,
+.alpan-png-key.pressed {
+  transform: translateY(2px) scale(0.96);
+  background: rgba(0, 0, 0, 0.18);
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.55);
+}
+.alpan-png-key.man-lit {
+  background: rgba(20, 184, 166, 0.35);
+  box-shadow: 0 0 16px rgba(45, 212, 191, 0.8);
+}
+.alpan-png-key.horn-lit {
+  background: rgba(239, 68, 68, 0.38);
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.85);
+}
+
+.alpan-png-hit {
+  position: absolute;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
 @media (max-width: 390px) {
   .sgu-chassis { padding: 8px; }
   .sgu-inner-frame { padding: 8px 7px 8px; }
@@ -924,3 +1053,4 @@ body.gated #app-shell {
   .k13-key { min-height: 62px; }
   .k13-recessed-btn { width: 56px; height: 54px; }
 }
+

@@ -1,3 +1,9 @@
+import {
+  DEFAULT_MAN_CONFIG,
+  type ManPresetConfig,
+  type SguSystemId,
+} from '../types/sgu';
+
 export type SirenMode =
   | 'standby'
   | 'hilo'
@@ -36,6 +42,7 @@ export interface EngineSnapshot {
   hz: number;
   hornActive: boolean;
   wolfActive: boolean;
+  pulsarActive: boolean;
   sounding: boolean;
   loadedCount: number;
   totalCount: number;
@@ -108,7 +115,15 @@ const MODEL_KEYS = [
   'hazard/hilo',
   'hazard/phaser',
   'hazard/horn',
+  'hazard/wolf',
   'hazard/switch_click',
+  'alpan/tone_cell',
+  'alpan/wail',
+  'alpan/yelp',
+  'alpan/hilo',
+  'alpan/phaser',
+  'alpan/horn',
+  'alpan/wolf',
   'k13/tone_cell',
   'k13/wail',
   'k13/yelp',
@@ -167,6 +182,7 @@ export class SirenAudioEngine {
   private layer1Voice: ActiveLoopVoice | null = null;
   private layer2PulsarVoice: ActiveLoopVoice | null = null;
   private activeHornVoice: ActiveHornVoice | null = null;
+  private activeShortVoice: ActiveHornVoice | null = null;
   private wolfOneShot: AudioBufferSourceNode | null = null;
   private telemetryTimer: number | null = null;
 
@@ -182,6 +198,16 @@ export class SirenAudioEngine {
   private manReleaseMs = 0;
   private manLastTickMs = 0;
   private manRafId: number | null = null;
+  private manConfig: ManPresetConfig = {
+    ...DEFAULT_MAN_CONFIG,
+    steps: [...DEFAULT_MAN_CONFIG.steps],
+  };
+  private manHoldPulsarTimer: number | null = null;
+  private manPulsarEngaged = false;
+  private manStepIdx = 0;
+  private manStepElapsed = 0;
+  private shortChirpStart = 0;
+  private shortChirpUntil = 0;
 
   private radioGate: GainNode | null = null;
   private radioDuckGain: GainNode | null = null;
@@ -219,7 +245,7 @@ export class SirenAudioEngine {
   private toneFreq = 4600;
   private micDb = 18;
   private sessionType: 'ambient' | 'playback' = 'playback';
-  private sguSystem: 'hazard' | 'hazard_silver' | 'k13' | 'elina' | 'grach' = 'hazard';
+  private sguSystem: SguSystemId = 'hazard';
   private k13SelectedMode: SirenMode = 'wail';
   private silverSpeaker: SilverSpeaker = 'hazard';
   private silverAnalog = false;
@@ -279,7 +305,16 @@ export class SirenAudioEngine {
     return (
       this.sguSystem === 'hazard' ||
       this.sguSystem === 'hazard_silver' ||
+      this.sguSystem === 'hazard_alpan' ||
       this.sguSystem === 'k13'
+    );
+  }
+
+  private isHazardSystem(): boolean {
+    return (
+      this.sguSystem === 'hazard' ||
+      this.sguSystem === 'hazard_silver' ||
+      this.sguSystem === 'hazard_alpan'
     );
   }
 
@@ -493,7 +528,13 @@ export class SirenAudioEngine {
     this.layer1DuckGain.connect(this.silverEqFilter);
     this.layer2Bus.connect(this.silverEqFilter);
     this.layer3Bus.connect(this.silverEqFilter);
-    this.silverEqFilter.connect(this.silverPowerGain);
+
+    const cabWarmFilter = ctx.createBiquadFilter();
+    cabWarmFilter.type = 'lowpass';
+    cabWarmFilter.frequency.value = 3300;
+    cabWarmFilter.Q.value = 0.55;
+    this.silverEqFilter.connect(cabWarmFilter);
+    cabWarmFilter.connect(this.silverPowerGain);
 
     // Keep direct horn/MAN compression-driver punch dry & crisp with tiny room reflection
     const cabDry = ctx.createGain();
@@ -1021,9 +1062,14 @@ export class SirenAudioEngine {
 
   // --- Real-Recording Multi-Layer Player (Layer 1 Primary + Layer 2 MAN/PULSAR + Layer 3 HORN/SHORT) ---
   private resolveModelKey(role: 'primary' | 'pulsar' | 'horn'): string | null {
-    const pack = this.sguSystem === 'k13' ? 'k13' : 'hazard';
+    const pack =
+      this.sguSystem === 'k13'
+        ? 'k13'
+        : this.sguSystem === 'hazard_alpan'
+        ? 'alpan'
+        : 'hazard';
     if (role === 'horn') return `${pack}/horn`;
-    if (role === 'pulsar') return pack === 'k13' ? 'k13/pulsar' : 'hazard/phaser';
+    if (role === 'pulsar') return pack === 'k13' ? 'k13/pulsar' : `${pack}/phaser`;
     if (role === 'primary') {
       const m = this.altActive
         ? this.mode === 'hilo'
@@ -1039,7 +1085,7 @@ export class SirenAudioEngine {
       if (m === 'wail') return `${pack}/wail`;
       if (m === 'yelp') return `${pack}/yelp`;
       if (m === 'hilo') return `${pack}/hilo`;
-      if (m === 'phaser') return pack === 'k13' ? 'k13/pulsar' : 'hazard/phaser';
+      if (m === 'phaser') return pack === 'k13' ? 'k13/pulsar' : `${pack}/phaser`;
       if (m === 'melody') return `${pack}/wail`;
     }
     return null;
@@ -1119,11 +1165,38 @@ export class SirenAudioEngine {
     return null;
   }
 
+  private clearManHoldPulsarTimer() {
+    if (this.manHoldPulsarTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.manHoldPulsarTimer);
+      this.manHoldPulsarTimer = null;
+    }
+  }
+
   private getManBounds(): { fMin: number; fFloor: number; fMax: number; toneKey: string } {
     if (this.sguSystem === 'k13') {
-      return { fMin: 485, fFloor: 490, fMax: 1800, toneKey: 'k13/tone_cell' };
+      if (this.manConfig.presetId !== 'standard') {
+        return {
+          fMin: this.manConfig.fMin,
+          fFloor: this.manConfig.fMin,
+          fMax: this.manConfig.fMax,
+          toneKey: 'k13/tone_cell',
+        };
+      }
+      return { fMin: 685, fFloor: 700, fMax: 1500, toneKey: 'k13/tone_cell' };
     }
-    return { fMin: 505, fFloor: 505, fMax: 1785, toneKey: 'hazard/tone_cell' };
+    const toneKey = this.sguSystem === 'hazard_alpan' ? 'alpan/tone_cell' : 'hazard/tone_cell';
+    if (this.manConfig.presetId !== 'standard') {
+      return {
+        fMin: this.manConfig.fMin,
+        fFloor: this.manConfig.fMin,
+        fMax: this.manConfig.fMax,
+        toneKey,
+      };
+    }
+    if (this.sguSystem === 'hazard_alpan') {
+      return { fMin: 515, fFloor: 515, fMax: 1580, toneKey };
+    }
+    return { fMin: 505, fFloor: 505, fMax: 1785, toneKey };
   }
 
   private stopManVoiceImmediate() {
@@ -1154,12 +1227,21 @@ export class SirenAudioEngine {
     if (!buf) return;
 
     const meta = this.modelMetaCache?.[toneKey];
-    this.manBaseHz = meta?.baseHz ?? (toneKey.includes('k13') ? 1388.07 : 678.46);
+    this.manBaseHz =
+      meta?.baseHz ?? (toneKey.includes('k13') ? 1102.5 : toneKey.includes('alpan') ? 551.25 : 678.46);
     const now = performance.now();
 
     if (pressEvent) {
       const idleSec = this.manReleaseMs > 0 ? (now - this.manReleaseMs) / 1000 : 99;
-      if (this.manReleaseMs === 0 || idleSec > 2.8 || this.manFreqHz < fFloor) {
+      if (this.manConfig.presetId !== 'standard' && this.manConfig.steps.length >= 2) {
+        if (this.manReleaseMs === 0 || idleSec > 1.8) {
+          this.manStepIdx = 0;
+          this.manStepElapsed = 0;
+          this.manFreqHz = this.manConfig.steps[0];
+        } else {
+          this.manFreqHz = Math.min(2500, Math.max(300, this.manFreqHz));
+        }
+      } else if (this.manReleaseMs === 0 || idleSec > 2.8 || this.manFreqHz < fFloor) {
         this.manFreqHz = fFloor;
         this.manDir = 1;
       } else {
@@ -1176,12 +1258,12 @@ export class SirenAudioEngine {
       src.loop = true;
       src.loopStart = meta?.loopStart ?? 0;
       src.loopEnd = Math.min(buf.duration, meta?.loopEnd ?? buf.duration);
-      src.playbackRate.value = Math.max(0.22, Math.min(3.6, this.manFreqHz / this.manBaseHz));
+      src.playbackRate.value = Math.max(0.22, Math.min(3.8, this.manFreqHz / this.manBaseHz));
 
       const g = this.ctx.createGain();
       const t = this.ctx.currentTime;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.96, t + 0.003);
+      g.gain.linearRampToValueAtTime(0.96, t + 0.004);
       src.connect(g);
       g.connect(this.layer2Bus);
       src.start(t, 0);
@@ -1194,7 +1276,7 @@ export class SirenAudioEngine {
       const t = this.ctx.currentTime;
       this.manGain.gain.cancelScheduledValues(t);
       this.manGain.gain.setValueAtTime(Math.max(0.0005, this.manEnvLevel), t);
-      this.manGain.gain.linearRampToValueAtTime(0.96, t + 0.003);
+      this.manGain.gain.linearRampToValueAtTime(0.96, t + 0.004);
       this.manEnvLevel = 0.96;
     }
 
@@ -1217,33 +1299,62 @@ export class SirenAudioEngine {
       const manManualActive =
         this.manHeld &&
         !this.pulsarHeld &&
+        !this.manPulsarEngaged &&
         this.manStyle !== 'wolf' &&
         !(this.isPrimarySirenMode(this.mode) && this.manSiren === 'toggle');
 
       if (manManualActive) {
-        if (this.manDir === 1) {
-          // Matches IMG_3812 exponential ramp: 505 -> 1785 Hz in ~2.15s (continuous or rapid taps)
-          this.manFreqHz *= Math.pow(fMax / fFloor, dt / 2.15);
-          if (this.manFreqHz >= fMax) {
-            this.manFreqHz = fMax;
-            this.manDir = -1;
+        const speed = Math.max(0.5, Math.min(2.5, this.manConfig.speed || 1));
+        if (this.manConfig.presetId !== 'standard' && this.manConfig.steps.length >= 2) {
+          const steps = this.manConfig.steps;
+          if (this.manConfig.transition === 'step') {
+            const stepDur = 0.24 / speed;
+            this.manStepElapsed += dt;
+            while (this.manStepElapsed >= stepDur) {
+              this.manStepElapsed -= stepDur;
+              this.manStepIdx = (this.manStepIdx + 1) % steps.length;
+            }
+            this.manFreqHz = steps[this.manStepIdx];
+          } else {
+            const segDur = 0.34 / speed;
+            this.manStepElapsed += dt;
+            while (this.manStepElapsed >= segDur) {
+              this.manStepElapsed -= segDur;
+              this.manStepIdx = (this.manStepIdx + 1) % steps.length;
+            }
+            const aIdx = this.manStepIdx % steps.length;
+            const bIdx = (aIdx + 1) % steps.length;
+            const aHz = steps[aIdx];
+            const bHz = steps[bIdx];
+            const frac = Math.max(0, Math.min(1, this.manStepElapsed / segDur));
+            this.manFreqHz = aHz * Math.pow(bHz / aHz, frac);
           }
         } else {
-          this.manFreqHz /= Math.pow(fMax / fFloor, dt / 2.35);
-          if (this.manFreqHz <= fFloor) {
-            this.manFreqHz = fFloor;
-            this.manDir = 1;
+          const upSec = (this.sguSystem === 'k13' ? 1.15 : 1.9) / speed;
+          const downSec = (this.sguSystem === 'k13' ? 1.35 : 2.1) / speed;
+          if (this.manDir === 1) {
+            this.manFreqHz *= Math.pow(fMax / fFloor, dt / upSec);
+            if (this.manFreqHz >= fMax) {
+              this.manFreqHz = fMax;
+              this.manDir = -1;
+            }
+          } else {
+            this.manFreqHz /= Math.pow(fMax / fFloor, dt / downSec);
+            if (this.manFreqHz <= fFloor) {
+              this.manFreqHz = fFloor;
+              this.manDir = 1;
+            }
           }
         }
-        this.manEnvLevel = Math.min(0.96, this.manEnvLevel + (0.96 - this.manEnvLevel) * Math.min(1, dt / 0.003));
+        this.manEnvLevel = Math.min(0.96, this.manEnvLevel + (0.96 - this.manEnvLevel) * Math.min(1, dt / 0.004));
       } else {
         const sinceReleaseSec = this.manReleaseMs > 0 ? Math.max(0, (now - this.manReleaseMs) / 1000) : 99;
-        // Crisp 15ms hardware release cut so rapid staccato taps separate cleanly like IMG_3812
+        // Crisp 15ms hardware release cut so rapid staccato taps separate cleanly
         this.manEnvLevel *= Math.exp(-dt / 0.0055);
         if (this.manEnvLevel < 0.0002) this.manEnvLevel = 0;
 
         // Capacitor holds pitch steady during rapid tap gaps (<1.2s), then slowly coasts back down
-        if (sinceReleaseSec > 1.2 && this.manFreqHz > fFloor) {
+        if (!this.manPulsarEngaged && sinceReleaseSec > 1.2 && this.manFreqHz > fFloor) {
           this.manFreqHz = fFloor + (this.manFreqHz - fFloor) * Math.exp(-dt / 0.85);
           if (this.manFreqHz < fFloor + 1) this.manFreqHz = fFloor;
         }
@@ -1255,12 +1366,14 @@ export class SirenAudioEngine {
           this.sguSystem === 'hazard_silver' && this.silverAnalog
             ? 1 + 0.004 * Math.sin(now * 0.009)
             : 1;
-        const rate = Math.max(0.22, Math.min(3.6, (this.manFreqHz * drift) / this.manBaseHz));
-        this.manSrc.playbackRate.setTargetAtTime(rate, t, 0.005);
+        const rate = Math.max(0.22, Math.min(3.8, (this.manFreqHz * drift) / this.manBaseHz));
+        const rateLag =
+          this.manConfig.presetId !== 'standard' && this.manConfig.transition === 'step' ? 0.008 : 0.005;
+        this.manSrc.playbackRate.setTargetAtTime(rate, t, rateLag);
         this.manGain.gain.setTargetAtTime(Math.max(0.0001, this.manEnvLevel), t, 0.0035);
 
         const sinceReleaseSec = this.manReleaseMs > 0 ? Math.max(0, (now - this.manReleaseMs) / 1000) : 99;
-        if (!manManualActive && this.manEnvLevel < 0.0003 && sinceReleaseSec > 2.8) {
+        if (!manManualActive && this.manEnvLevel < 0.0003 && (this.manPulsarEngaged || sinceReleaseSec > 2.8)) {
           this.stopManVoiceImmediate();
           this.updateModelSoundingState();
         }
@@ -1348,6 +1461,19 @@ export class SirenAudioEngine {
     this.layer1Voice = this.stopLoopVoice(this.layer1Voice, rel);
     this.layer2PulsarVoice = this.stopLoopVoice(this.layer2PulsarVoice, rel);
     this.releaseModelHornNow();
+    if (this.activeShortVoice && this.ctx) {
+      const sv = this.activeShortVoice;
+      this.activeShortVoice = null;
+      const t = this.ctx.currentTime;
+      try {
+        sv.gain.gain.cancelScheduledValues(t);
+        sv.gain.gain.setValueAtTime(Math.max(0.0001, sv.gain.gain.value), t);
+        sv.gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.02);
+        sv.src.stop(t + 0.03);
+      } catch {
+        // Ignore
+      }
+    }
     if (immediate) {
       this.stopManVoiceImmediate();
       if (this.manRafId !== null && typeof window !== 'undefined') {
@@ -1377,6 +1503,7 @@ export class SirenAudioEngine {
 
   private updateModelSoundingState() {
     const manAudible = Boolean(this.manSrc && this.manEnvLevel > 0.01);
+    const shortAudible = performance.now() < this.shortChirpUntil;
     const activeVoice = this.activeHornVoice || this.layer2PulsarVoice || this.layer1Voice;
     this.currentHorn = this.powered && this.hornHeld;
     this.currentSounding =
@@ -1384,6 +1511,7 @@ export class SirenAudioEngine {
       Boolean(
         activeVoice ||
           manAudible ||
+          shortAudible ||
           this.currentWolf ||
           (this.mode === 'radio' && this.radioBuffer) ||
           (this.pttHeld && this.micStream) ||
@@ -1406,7 +1534,7 @@ export class SirenAudioEngine {
       return;
     }
 
-    // Layer 1: Continuous Primary Mode (WAIL, YELP, HILO, PULSAR, full MAN preset)
+    // Layer 1: Continuous Primary Mode (WAIL, YELP, HILO, PULSAR)
     const primaryKey =
       this.powered && this.isPrimarySirenMode(this.mode) ? this.resolveModelKey('primary') : null;
     if (primaryKey) {
@@ -1415,9 +1543,9 @@ export class SirenAudioEngine {
       this.layer1Voice = this.stopLoopVoice(this.layer1Voice);
     }
 
-    // Layer 2: PULSAR (continuous clip) or Wolf (one-shot); continuous MAN runs in stepManPhysics
+    // Layer 2: PULSAR (continuous clip via PULSAR button or ~350ms hold on standard Hazard MAN)
     let wolfActive = false;
-    if (this.powered && this.pulsarHeld) {
+    if (this.powered && (this.pulsarHeld || this.manPulsarEngaged)) {
       const pKey = this.resolveModelKey('pulsar');
       if (pKey) {
         this.layer2PulsarVoice = this.startLoopVoice(pKey, this.layer2Bus, 0.95, this.layer2PulsarVoice);
@@ -1435,6 +1563,7 @@ export class SirenAudioEngine {
     const overlayBusy =
       this.manHeld ||
       this.pulsarHeld ||
+      this.manPulsarEngaged ||
       wolfActive ||
       this.hornHeld ||
       (this.pttHeld && !!this.micStream) ||
@@ -1456,9 +1585,14 @@ export class SirenAudioEngine {
         this.stopTelemetryLoop();
         return;
       }
+      const now = performance.now();
       let hz = 0;
       if (this.hornHeld) {
-        hz = this.sguSystem === 'k13' ? 1110 : 870;
+        hz = this.sguSystem === 'k13' ? 925 : this.sguSystem === 'hazard_alpan' ? 690 : 870;
+      } else if (now < this.shortChirpUntil) {
+        const p = Math.min(1, Math.max(0, (now - this.shortChirpStart) / 520));
+        const tri = p < 0.36 ? p / 0.36 : 1 - (p - 0.36) / 0.64;
+        hz = Math.round(610 + tri * 840);
       } else if (this.manSrc && this.manEnvLevel > 0.02) {
         hz = Math.round(this.manFreqHz);
       } else if (this.layer2PulsarVoice) {
@@ -1468,6 +1602,10 @@ export class SirenAudioEngine {
       }
       this.currentHz = hz;
       this.onTelemetry?.(hz, this.getMeterLevel());
+      if (this.shortChirpUntil > 0 && now >= this.shortChirpUntil) {
+        this.shortChirpUntil = 0;
+        this.updateModelSoundingState();
+      }
     }, 36);
   }
 
@@ -1494,10 +1632,12 @@ export class SirenAudioEngine {
     src.start(0);
   }
 
-  public setSguSystem(id: 'hazard' | 'hazard_silver' | 'k13' | 'elina' | 'grach') {
+  public setSguSystem(id: SguSystemId) {
     const prevModel = this.isModelSystem();
     this.sguSystem = id;
     const nextModel = this.isModelSystem();
+    this.clearManHoldPulsarTimer();
+    this.manPulsarEngaged = false;
     if (prevModel && !nextModel) {
       this.stopAllModelVoices(true);
       this.stopTelemetryLoop();
@@ -1510,6 +1650,37 @@ export class SirenAudioEngine {
     this.applySilverCharacter();
     this.sendFn?.({ type: 'sgu', id });
     this.pushState();
+  }
+
+  public setManConfig(cfg: ManPresetConfig) {
+    const fMin = Math.round(Math.max(300, Math.min(2200, cfg.fMin || 505)));
+    const fMax = Math.round(Math.max(fMin + 40, Math.min(2500, cfg.fMax || 1785)));
+    const speed = Math.max(0.5, Math.min(2.5, Number(cfg.speed) || 1));
+    const rawSteps = Array.isArray(cfg.steps) ? cfg.steps : [fMin, fMax];
+    const cleanSteps = rawSteps
+      .map((s) => Math.round(Math.max(300, Math.min(2500, Number(s) || fMin))))
+      .slice(0, 8);
+    if (cleanSteps.length < 2) {
+      cleanSteps.splice(0, cleanSteps.length, fMin, fMax);
+    }
+
+    this.manConfig = {
+      presetId: cfg.presetId,
+      fMin,
+      fMax,
+      speed,
+      steps: cleanSteps,
+      transition: cfg.transition === 'step' ? 'step' : 'glide',
+    };
+    this.manStepIdx = 0;
+    this.manStepElapsed = 0;
+
+    if (this.manConfig.presetId !== 'standard' && this.manPulsarEngaged) {
+      this.clearManHoldPulsarTimer();
+      this.manPulsarEngaged = false;
+      this.pushState();
+      this.emit();
+    }
   }
 
   public setDuckingEnabled(on: boolean) {
@@ -1550,19 +1721,35 @@ export class SirenAudioEngine {
 
   public async triggerShort(): Promise<void> {
     if (!this.powered) this.powered = true;
-    this.pushState();
-    this.emit();
-    await this.ensureStarted();
-    if (this.isModelSystem()) {
+    const fireShort = () => {
       const buf = this.modelBuffers.get('k13/short');
       if (buf && this.ctx && this.layer3Bus) {
+        const t = this.ctx.currentTime;
+        if (this.activeShortVoice) {
+          const prev = this.activeShortVoice;
+          this.activeShortVoice = null;
+          try {
+            prev.gain.gain.cancelScheduledValues(t);
+            prev.gain.gain.setValueAtTime(Math.max(0.0001, prev.gain.gain.value), t);
+            prev.gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.014);
+            prev.src.stop(t + 0.02);
+          } catch {
+            // Ignore
+          }
+        }
         const src = this.ctx.createBufferSource();
         src.buffer = buf;
         const g = this.ctx.createGain();
-        g.gain.value = 0.78;
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.92, t + 0.008);
         src.connect(g);
         g.connect(this.layer3Bus);
+        const voice: ActiveHornVoice = { src, gain: g, startAt: t };
+        this.activeShortVoice = voice;
         src.onended = () => {
+          if (this.activeShortVoice === voice) {
+            this.activeShortVoice = null;
+          }
           try {
             src.disconnect();
             g.disconnect();
@@ -1570,8 +1757,26 @@ export class SirenAudioEngine {
             // Ignore
           }
         };
-        src.start(0);
+        src.start(t, 0);
+        const now = performance.now();
+        this.shortChirpStart = now;
+        this.shortChirpUntil = now + buf.duration * 1000;
+        this.updateModelSoundingState();
       }
+    };
+
+    if (this.isModelSystem() && this.ctx && this.ctx.state === 'running' && this.modelBuffers.has('k13/short')) {
+      fireShort();
+      this.pushState();
+      this.emit();
+      return;
+    }
+
+    this.pushState();
+    this.emit();
+    await this.ensureStarted();
+    if (this.isModelSystem()) {
+      fireShort();
       this.pushState();
       this.emit();
       return;
@@ -1729,6 +1934,9 @@ export class SirenAudioEngine {
         window.clearTimeout(this.hornReleaseTimer);
         this.hornReleaseTimer = null;
       }
+      this.clearManHoldPulsarTimer();
+      this.manPulsarEngaged = false;
+      this.shortChirpUntil = 0;
       this.hornHeld = false;
       this.manHeld = false;
       this.pulsarHeld = false;
@@ -1765,6 +1973,39 @@ export class SirenAudioEngine {
     this.emit();
   }
 
+  private scheduleHoldToPulsarIfApplicable() {
+    this.clearManHoldPulsarTimer();
+    const shouldAutoPulsar =
+      this.isHazardSystem() &&
+      this.manConfig.presetId === 'standard' &&
+      this.manStyle !== 'wolf' &&
+      !(this.isPrimarySirenMode(this.mode) && this.manSiren === 'toggle');
+    if (!shouldAutoPulsar || typeof window === 'undefined') return;
+
+    this.manHoldPulsarTimer = window.setTimeout(() => {
+      this.manHoldPulsarTimer = null;
+      if (
+        this.manHeld &&
+        this.powered &&
+        this.isHazardSystem() &&
+        this.manConfig.presetId === 'standard' &&
+        this.manStyle !== 'wolf' &&
+        !(this.isPrimarySirenMode(this.mode) && this.manSiren === 'toggle')
+      ) {
+        this.manPulsarEngaged = true;
+        this.manEnvLevel = 0;
+        if (this.ctx && this.manGain) {
+          const t = this.ctx.currentTime;
+          this.manGain.gain.cancelScheduledValues(t);
+          this.manGain.gain.setValueAtTime(Math.max(0.0001, this.manGain.gain.value), t);
+          this.manGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.015);
+        }
+        this.pushState();
+        this.emit();
+      }
+    }, 350);
+  }
+
   public async pressMan(): Promise<void> {
     if (!this.powered) this.powered = true;
 
@@ -1782,33 +2023,69 @@ export class SirenAudioEngine {
         return;
       }
       if (this.manStyle === 'wolf' && !this.isPrimarySirenMode(this.mode)) {
-        this.pushState();
-        this.emit();
-        await this.ensureStarted();
-        if (this.manHeld && !wasHeld && this.wolfAudioBuf && this.ctx && this.layer2Bus) {
-          if (this.wolfOneShot) {
-            try {
-              this.wolfOneShot.stop();
-            } catch {
-              // Ignore
+        const wolfKey = this.sguSystem === 'hazard_alpan' ? 'alpan/wolf' : 'hazard/wolf';
+        const playWolf = () => {
+          const wolfBuf =
+            this.modelBuffers.get(wolfKey) ??
+            this.modelBuffers.get('hazard/wolf') ??
+            this.wolfAudioBuf;
+          if (this.manHeld && wolfBuf && this.ctx && this.layer2Bus) {
+            if (this.wolfOneShot) {
+              try {
+                this.wolfOneShot.stop();
+              } catch {
+                // Ignore
+              }
             }
+            const s = this.ctx.createBufferSource();
+            s.buffer = wolfBuf;
+            const g = this.ctx.createGain();
+            const t = this.ctx.currentTime;
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(0.95, t + 0.008);
+            s.connect(g);
+            g.connect(this.layer2Bus);
+            s.onended = () => {
+              try {
+                g.disconnect();
+              } catch {
+                // Ignore
+              }
+              if (this.wolfOneShot === s) {
+                this.wolfOneShot = null;
+                this.currentWolf = false;
+                this.updateModelSoundingState();
+                this.emit();
+              }
+            };
+            this.wolfOneShot = s;
+            s.start(t, 0);
           }
-          const s = this.ctx.createBufferSource();
-          s.buffer = this.wolfAudioBuf;
-          s.connect(this.layer2Bus);
-          s.onended = () => {
-            if (this.wolfOneShot === s) {
-              this.wolfOneShot = null;
-              this.currentWolf = false;
-              this.emit();
-            }
-          };
-          this.wolfOneShot = s;
-          s.start(0);
+        };
+
+        if (
+          !wasHeld &&
+          this.ctx &&
+          this.ctx.state === 'running' &&
+          (this.modelBuffers.has(wolfKey) || this.modelBuffers.has('hazard/wolf') || this.wolfAudioBuf)
+        ) {
+          playWolf();
+          this.pushState();
+          this.emit();
+          return;
         }
         this.pushState();
         this.emit();
+        await this.ensureStarted();
+        if (!wasHeld) playWolf();
+        this.pushState();
+        this.emit();
         return;
+      }
+
+      if (!wasHeld) {
+        this.manPulsarEngaged = false;
+        this.scheduleHoldToPulsarIfApplicable();
       }
 
       // Synchronous instant trigger when engine is warm so rapid taps never drop or lag!
@@ -1858,7 +2135,13 @@ export class SirenAudioEngine {
   public releaseMan(): void {
     if (!this.manHeld) return;
     this.manHeld = false;
+    this.clearManHoldPulsarTimer();
     if (this.isModelSystem()) {
+      if (this.manPulsarEngaged) {
+        this.manPulsarEngaged = false;
+        this.manFreqHz = this.getManBounds().fFloor;
+        this.manDir = 1;
+      }
       this.manReleaseMs = performance.now();
       this.startManPhysicsLoop();
       this.pushState();
@@ -2230,6 +2513,9 @@ export class SirenAudioEngine {
     this.altActive = false;
     this.manHeld = false;
     this.pulsarHeld = false;
+    this.clearManHoldPulsarTimer();
+    this.manPulsarEngaged = false;
+    this.shortChirpUntil = 0;
     if (this.hornReleaseTimer !== null) {
       window.clearTimeout(this.hornReleaseTimer);
       this.hornReleaseTimer = null;
@@ -2327,6 +2613,7 @@ export class SirenAudioEngine {
       hz: this.powered ? this.currentHz : 0,
       hornActive: this.currentHorn,
       wolfActive: this.currentWolf,
+      pulsarActive: this.powered && (this.pulsarHeld || this.manPulsarEngaged),
       sounding: this.powered && this.currentSounding,
       loadedCount: this.loadedCount,
       totalCount: this.totalCount,
