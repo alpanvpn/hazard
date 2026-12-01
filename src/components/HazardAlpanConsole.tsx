@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Settings } from 'lucide-react';
 import type { SirenMode } from '../audio/sirenEngine';
-import { FlagId, RegionFlags, SiteUrlLink } from './RegionFlags';
+import { FlagId, RegionFlags, SITE_URL, TELEGRAM_CHANNEL_URL } from './RegionFlags';
 import { RotaryKnob } from './RotaryKnob';
 
 const ALPAN_REL_SRC = 'assets/aistudio/IMG_0367_54048fff.PNG';
@@ -377,13 +377,38 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
               displayText={MODE_TEXT[mode]}
             />
           </div>
+          {/* 8. Site Link & Telegram @alpanhazard printed cleanly on bottom-right of SGU chassis */}
+          <div
+            className="absolute z-20 flex flex-col items-end text-right gap-[2px] pointer-events-auto"
+            style={{
+              right: '15.4%',
+              top: '76.2%',
+              maxWidth: '25.5%',
+            }}
+          >
+            <a
+              href={SITE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-sans text-[7.2px] sm:text-[7.8px] font-bold leading-tight tracking-[-0.02em] text-[#fca5a5] hover:text-white hover:underline no-underline whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
+            >
+              alpanvpn.github.io/hazard
+            </a>
+            <a
+              href={TELEGRAM_CHANNEL_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-sans text-[7.4px] sm:text-[8px] font-extrabold leading-tight tracking-[-0.015em] text-[#56bfff] hover:text-white hover:underline no-underline whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
+            >
+              Telegram: @alpanhazard
+            </a>
+          </div>
         </div>
       </div>
 
-      {/* Compact Flags & Telegram Channel Link Below Console */}
-      <div className="flex items-center justify-between gap-2 max-w-[340px] mx-auto px-1">
+      {/* Compact Region Flags Centered Below Console */}
+      <div className="flex items-center justify-center max-w-[340px] mx-auto px-1">
         <RegionFlags compact flags={flags} />
-        <SiteUrlLink color="#ef4444" align="end" />
       </div>
     </div>
   );

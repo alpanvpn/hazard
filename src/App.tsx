@@ -5,7 +5,7 @@ import {
   Copy,
   Download,
   FileAudio,
-  Lightbulb,
+  Gauge,
   Lock,
   Megaphone,
   MicOff,
@@ -13,7 +13,6 @@ import {
   Radio,
   Settings,
   Share,
-  ShieldAlert,
   Sliders,
   SlidersHorizontal,
   Smartphone,
@@ -33,6 +32,7 @@ import { HazardSilverConsole } from './components/HazardSilverConsole';
 import { K13Console } from './components/K13Console';
 import { LiveHzReadout, LiveLedBar } from './components/LevelTelemetry';
 import { ManSettingsPanel } from './components/ManSettingsPanel';
+import { PnevmaConsole } from './components/PnevmaConsole';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import {
   BrandWatermark,
@@ -54,8 +54,7 @@ import {
   type SguSystemId,
 } from './types/sgu';
 
-type TabId = 'siren' | 'modes' | 'light' | 'settings';
-type LightMode = '' | 'r' | 'w' | 'a';
+type TabId = 'siren' | 'modes' | 'pnevma' | 'fx';
 type UiTheme = 'hardware' | 'glass';
 type ManSirenBehavior = 'toggle' | 'hold';
 type ManStandbyStyle = 'siren' | 'wolf';
@@ -222,7 +221,7 @@ export default function App() {
   const [proUnlocked, setProUnlocked] = useState<boolean>(() => storage.get('alpan_pro') === '1');
   const [lockModalOpen, setLockModalOpen] = useState(false);
   const [unlockComplete, setUnlockComplete] = useState(false);
-  const [lockTargetSection, setLockTargetSection] = useState<'СГУ' | 'Свет' | 'FX' | null>(null);
+  const [lockTargetSection, setLockTargetSection] = useState<'СГУ' | 'Пневма' | 'FX' | null>(null);
   const [codeInput, setCodeInput] = useState('');
   const [codeError, setCodeError] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
@@ -237,9 +236,6 @@ export default function App() {
   );
   const [activeTab, setActiveTab] = useState<TabId>('siren');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [lightMode, setLightMode] = useState<LightMode>('');
-  const [strobeConfirmOpen, setStrobeConfirmOpen] = useState(false);
-  const [strobeAcknowledged, setStrobeAcknowledged] = useState(false);
 
   const [volume, setVolume] = useState(1.0);
   const [fxBoost, setFxBoost] = useState(1.0);
@@ -332,7 +328,9 @@ export default function App() {
   const [k13ShortLit, setK13ShortLit] = useState(false);
 
   const [micWarningOpen, setMicWarningOpen] = useState(false);
-  const [micConfirmed, setMicConfirmed] = useState(false);
+  const [micConfirmed, setMicConfirmed] = useState<boolean>(
+    () => storage.get('alpan_mic_ok') === '1'
+  );
   const [micStatusMsg, setMicStatusMsg] = useState('');
   const [radioError, setRadioError] = useState('');
 
@@ -360,6 +358,7 @@ export default function App() {
   const manPointerRef = useRef<number | null>(null);
   const pulsarPointerRef = useRef<number | null>(null);
   const pttPointerRef = useRef<number | null>(null);
+  const micAuthPendingRef = useRef(false);
   const k13ShortTimerRef = useRef<number | null>(null);
   const hapticLabelRef = useRef<HTMLLabelElement | null>(null);
   const radioInputRef = useRef<HTMLInputElement | null>(null);
@@ -379,7 +378,7 @@ export default function App() {
     document.documentElement.setAttribute('data-theme', uiTheme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', uiTheme === 'hardware' ? '#07080b' : '#070a12');
+      metaTheme.setAttribute('content', uiTheme === 'hardware' ? '#05060a' : '#050811');
     }
   }, [uiTheme]);
 
@@ -533,6 +532,7 @@ export default function App() {
         engineRef.current?.releasePulsar();
       }
       if (pttPointerRef.current !== null && (pointerId === null || pttPointerRef.current === pointerId)) {
+        if (pointerId === null && micAuthPendingRef.current) return;
         pttPointerRef.current = null;
         setPttPressed(false);
         engineRef.current?.stopMic();
@@ -599,7 +599,7 @@ export default function App() {
     }
   };
 
-  const openLockModalFor = (section: 'СГУ' | 'Свет' | 'FX' | null) => {
+  const openLockModalFor = (section: 'СГУ' | 'Пневма' | 'FX' | null) => {
     setLockTargetSection(section);
     setUnlockComplete(false);
     setLockModalOpen(true);
@@ -607,7 +607,7 @@ export default function App() {
 
   const handleTabSelect = (tab: TabId, isPro = false) => {
     if (isPro && !proUnlocked) {
-      const sec = tab === 'modes' ? 'СГУ' : tab === 'light' ? 'Свет' : 'FX';
+      const sec = tab === 'modes' ? 'СГУ' : tab === 'pnevma' ? 'Пневма' : 'FX';
       openLockModalFor(sec);
       triggerHaptic(12);
       return;
@@ -801,7 +801,9 @@ export default function App() {
     }
     setPttPressed(true);
     triggerHaptic(12);
+    micAuthPendingRef.current = true;
     const ok = await engineRef.current?.startMic();
+    micAuthPendingRef.current = false;
     if (!ok) {
       pttPointerRef.current = null;
       setPttPressed(false);
@@ -862,15 +864,6 @@ export default function App() {
     const allIds = FLAG_OPTIONS.map((f) => f.id);
     setEnabledFlags(allIds);
     storage.set('alpan_flags', JSON.stringify(allIds));
-  };
-
-  const handleLightSelect = (next: LightMode) => {
-    triggerHaptic(10);
-    if (next === 'w' && !strobeAcknowledged) {
-      setStrobeConfirmOpen(true);
-      return;
-    }
-    setLightMode((prev) => (prev === next ? '' : next));
   };
 
   const handleRadioFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -994,7 +987,6 @@ export default function App() {
       <label ref={hapticLabelRef} htmlFor="alpan-haptic-sw" className="sr-only" aria-hidden="true" />
 
       <div className="bg-mesh" aria-hidden="true" />
-      <div className={`flash-overlay ${lightMode}`} aria-hidden="true" />
 
       {/* Main Application Shell */}
       <div
@@ -1003,10 +995,13 @@ export default function App() {
         className="relative z-10 min-h-dvh mx-auto w-full max-w-5xl px-2.5 sm:px-5 pt-[calc(env(safe-area-inset-top)+8px)] pb-[calc(76px+env(safe-area-inset-bottom))] lg:pb-8"
       >
         {/* Top Bar */}
-        <header className="flex items-center justify-between gap-2 mb-2">
-          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
-            {sguSpec.brandBottom} <span style={{ color: sguSpec.accentColor }}>{sguSpec.modelCode}</span>
-          </h1>
+        <header className="flex items-center justify-between gap-2 mb-3">
+          <div className="min-w-0 flex items-center gap-2 shrink-0">
+            <h1 className="font-display text-lg sm:text-2xl font-extrabold text-white whitespace-nowrap shrink-0 flex items-baseline gap-1.5">
+              <span>{sguSpec.brandBottom}</span>
+              <span style={{ color: sguSpec.accentColor }}>{sguSpec.modelCode}</span>
+            </h1>
+          </div>
 
           <div className="flex-1 flex justify-center min-w-0 px-1">
             <RegionFlags compact flags={enabledFlags} />
@@ -1020,10 +1015,10 @@ export default function App() {
               onClick={handleTogglePower}
               aria-label={engineSnap.powered ? 'Выключить питание' : 'Включить питание'}
               aria-pressed={engineSnap.powered}
-              className={`w-10 h-10 rounded-xl border flex items-center justify-center cursor-pointer active:scale-90 transition-transform ${
+              className={`min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
                 engineSnap.powered
-                  ? 'border-[var(--acc)] bg-[#231d0d] text-[var(--acc)]'
-                  : 'border-[#2b303a] bg-[#12141a] text-white/65'
+                  ? 'border-amber-400/70 bg-gradient-to-b from-amber-500/25 to-amber-900/35 text-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.28)]'
+                  : 'border-white/12 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]'
               }`}
             >
               <Power className="w-4.5 h-4.5 stroke-[2.3]" aria-hidden="true" />
@@ -1036,15 +1031,16 @@ export default function App() {
                 setSettingsOpen(true);
               }}
               aria-label="Настройки пульта"
-              className="w-10 h-10 rounded-xl border border-[#2b303a] bg-[#12141a] text-white/85 flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
+              className="min-w-[44px] min-h-[44px] px-2.5 sm:px-3 rounded-xl border border-white/14 bg-gradient-to-b from-white/[0.08] to-white/[0.03] text-slate-100 hover:border-sky-400/45 flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all"
             >
-              <SlidersHorizontal className="w-4.5 h-4.5 stroke-[2.2]" aria-hidden="true" />
+              <SlidersHorizontal className="w-4 h-4 text-sky-300 stroke-[2.2]" aria-hidden="true" />
+              <span className="hidden sm:inline text-xs font-bold">Настройки</span>
             </button>
           </div>
         </header>
 
         {/* Responsive Grid: 1 column on mobile, 2 larger columns on desktop */}
-        <div className="grid grid-cols-1 lg:grid-cols-[490px_1fr] gap-3 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[490px_1fr] gap-3.5 items-start">
           {/* Primary Real SGU Console Unit */}
           <section
             aria-label="Пульт сирены"
@@ -1052,18 +1048,30 @@ export default function App() {
           >
             {/* Status + Isolated Live LED Meter Bar (shown above Classic Hazard, K-13, Элина, Грач; Silver & Alpan have dedicated HUD headers) */}
             {sguSystem !== 'hazard_silver' && sguSystem !== 'hazard_alpan' && (
-              <div className="panel-surface px-3.5 py-2 mb-2 flex items-center justify-between gap-2">
+              <div className="panel-surface px-4 py-2.5 mb-2.5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p
-                    className={`text-xs font-bold tracking-wider truncate ${
-                      engineSnap.powered ? 'text-[var(--ok)]' : 'text-[var(--dim)]'
+                    className={`text-[11px] font-bold tracking-wider uppercase truncate flex items-center gap-1.5 ${
+                      engineSnap.powered ? 'text-emerald-400' : 'text-slate-400'
                     }`}
                   >
-                    {activePhraseMeta ? `СГУ: ${activePhraseMeta.label}` : displayStatus.subtitle}
-                  </p>
-                  <div className="flex items-baseline gap-2">
                     <span
-                      className="text-xl sm:text-2xl font-extrabold tracking-wide truncate"
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        engineSnap.powered
+                          ? isSirenSounding
+                            ? 'bg-rose-400 shadow-[0_0_8px_#fb7185]'
+                            : 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                          : 'bg-slate-600'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">
+                      {activePhraseMeta ? `СГУ: ${activePhraseMeta.label}` : displayStatus.subtitle}
+                    </span>
+                  </p>
+                  <div className="flex items-baseline gap-2.5 mt-0.5">
+                    <span
+                      className="font-display text-lg sm:text-xl font-extrabold tracking-tight truncate"
                       style={{ color: sguSpec.accentColor }}
                     >
                       {displayStatus.title}
@@ -1078,7 +1086,7 @@ export default function App() {
                     volume={volume}
                     subscribe={subscribeTelemetry}
                   />
-                  <span className="mono-nums text-xs font-bold text-white/85 block mt-0.5">
+                  <span className="mono-nums text-[11px] font-bold text-slate-300 block mt-1">
                     {engineSnap.powered ? `${Math.round(volume * 100)}%` : 'OFF'}
                   </span>
                 </div>
@@ -1456,17 +1464,19 @@ export default function App() {
             <button
               type="button"
               onClick={handleStopAll}
-              className="siren-btn stop-switch w-full mt-2.5 min-h-[48px] px-4 py-2.5 text-sm font-extrabold tracking-widest flex items-center justify-center gap-2"
+              className="siren-btn stop-switch w-full mt-3 min-h-[48px] px-4 py-2.5 text-sm font-extrabold tracking-widest flex items-center justify-center gap-2.5"
             >
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-400 shadow-[0_0_8px_#fb7185]" aria-hidden="true" />
-              <span>СТОП ВСЁ</span>
+              <span className="w-2.5 h-2.5 rounded-full bg-rose-400 shadow-[0_0_10px_#fb7185]" aria-hidden="true" />
+              <span className="font-display text-xs sm:text-sm">СТОП ВСЁ</span>
             </button>
 
-            {/* Clean 3x2 Grid of All 6 Officer Megaphone Phrases */}
-            <div className="panel-surface mt-2.5 p-3 space-y-2">
+            {/* Clean 3x2 Grid of Officer Megaphone Phrases */}
+            <div className="panel-surface mt-3 p-3.5 space-y-2.5">
               <div className="flex items-center justify-between px-0.5">
-                <span className="text-xs sm:text-[13px] font-extrabold tracking-wide text-[var(--acc)] flex items-center gap-1.5">
-                  <Megaphone className="w-4 h-4" aria-hidden="true" />
+                <span className="text-xs sm:text-[13px] font-bold tracking-wide text-slate-100 flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-lg bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
+                    <Megaphone className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                  </span>
                   <span>Голос ДПС (поверх сирены)</span>
                 </span>
               </div>
@@ -1497,22 +1507,24 @@ export default function App() {
           </section>
 
           {/* Right Column on Desktop / Tab Content on Mobile */}
-          <div className="space-y-3">
-            {/* СГУ System Selector Section (Hazard 7007, K-13, Элина Смерч, Грач) */}
+          <div className="space-y-3.5">
+            {/* СГУ System Selector Section (Hazard 7007, Silver, Alpan, K-13, Элина Смерч, Грач) */}
             <section
               aria-label="Выбор системы СГУ"
               className={activeTab === 'modes' ? 'block' : 'hidden lg:block'}
             >
-              <div className="flex items-center justify-between mb-1.5 px-1">
-                <h2 className="text-base font-extrabold text-white flex items-center gap-2">
-                  <Waves className="w-4 h-4 text-[var(--acc)] stroke-[2.2]" aria-hidden="true" />
+              <div className="flex items-center justify-between mb-2 px-1">
+                <h2 className="font-display text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-lg bg-sky-500/15 border border-sky-400/35 flex items-center justify-center shrink-0">
+                    <Waves className="w-3.5 h-3.5 text-sky-300 stroke-[2.2]" aria-hidden="true" />
+                  </span>
                   <span>Система СГУ (блок)</span>
                 </h2>
                 {!proUnlocked && (
                   <button
                     type="button"
                     onClick={() => openLockModalFor('СГУ')}
-                    className="text-xs font-bold text-[var(--acc)] flex items-center gap-1 cursor-pointer"
+                    className="text-xs font-bold text-amber-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer"
                   >
                     <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Открыть по коду</span>
@@ -1520,16 +1532,16 @@ export default function App() {
                 )}
               </div>
 
-              <div className="panel-surface p-3 sm:p-4 relative space-y-2">
+              <div className="panel-surface p-3.5 sm:p-4 relative space-y-2.5">
                 {!proUnlocked && (
-                  <div className="hidden lg:flex absolute inset-0 z-10 rounded-[inherit] bg-black/65 items-center justify-center p-4 text-center">
+                  <div className="hidden lg:flex absolute inset-0 z-10 rounded-[inherit] bg-black/65 backdrop-blur-[2px] items-center justify-center p-4 text-center">
                     <button
                       type="button"
                       onClick={() => openLockModalFor('СГУ')}
                       className="siren-btn active px-5 py-3 text-sm flex items-center gap-2"
                     >
                       <Lock className="w-4 h-4" aria-hidden="true" />
-                      <span>Как открыть СГУ, Свет и FX</span>
+                      <span>Как открыть СГУ, Пневму и FX</span>
                     </button>
                   </div>
                 )}
@@ -1556,10 +1568,10 @@ export default function App() {
                           <span className="text-sm font-extrabold text-white">{sys.name}</span>
                           {selected && (
                             <span
-                              className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-black/50"
+                              className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-black/55 border border-white/10"
                               style={{ color: sys.accentColor }}
                             >
-                              ВЫБРАНО
+                              АКТИВЕН
                             </span>
                           )}
                         </div>
@@ -1586,218 +1598,212 @@ export default function App() {
                     href={ALPAN_CHANNEL_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center justify-between gap-2.5 rounded-xl border border-[#2AABEE]/45 bg-[#2AABEE]/12 hover:bg-[#2AABEE]/20 px-3 py-2 text-xs text-white no-underline transition-colors"
+                    className="flex items-center justify-between gap-2.5 rounded-xl border border-sky-400/35 bg-sky-500/10 hover:bg-sky-500/18 px-3 py-2.5 text-xs text-white no-underline transition-colors"
                   >
                     <span className="flex items-center gap-2 min-w-0">
-                      <svg viewBox="0 0 24 24" className="w-4 h-4 text-[#56bfff] shrink-0" fill="currentColor" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" className="w-4 h-4 text-sky-400 shrink-0" fill="currentColor" aria-hidden="true">
                         <path d="M21.94 3.46a1.5 1.5 0 0 0-1.56-.25L2.64 10.36a1.25 1.25 0 0 0 .06 2.34l4.52 1.53 1.75 5.45a1 1 0 0 0 1.66.41l2.63-2.58 4.4 3.25a1.5 1.5 0 0 0 2.36-.9L22.3 4.82a1.5 1.5 0 0 0-.36-1.36Zm-4.08 4.15-7.43 6.72-.31 3.12-1.15-3.68 8.89-6.16Z" />
                       </svg>
                       <span className="font-bold truncate">Telegram-канал @alpanhazard</span>
                     </span>
-                    <span className="text-[11px] font-bold text-[#56bfff] shrink-0">Открыть</span>
+                    <span className="text-[11px] font-bold text-sky-300 shrink-0">Открыть</span>
                   </a>
                 )}
               </div>
             </section>
 
-            {/* Lightbar Section */}
+            {/* Air Suspension (Пневмоподвеска) Section */}
             <section
-              aria-label="Световая панель"
-              className={activeTab === 'light' ? 'block' : 'hidden lg:block'}
+              aria-label="Пневмоподвеска"
+              className={activeTab === 'pnevma' ? 'block' : 'hidden lg:block'}
             >
-              <h2 className="text-base font-extrabold text-white flex items-center gap-2 mb-1.5 px-1">
-                <Lightbulb className="w-4 h-4 text-[var(--acc)] stroke-[2.2]" aria-hidden="true" />
-                <span>Световая панель</span>
-              </h2>
+              <div className="flex items-center justify-between mb-2 px-1">
+                <h2 className="font-display text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-lg bg-rose-500/15 border border-rose-400/35 flex items-center justify-center shrink-0">
+                    <Gauge className="w-3.5 h-3.5 text-rose-300 stroke-[2.2]" aria-hidden="true" />
+                  </span>
+                  <span>Пневмоподвеска</span>
+                </h2>
+                {!proUnlocked && (
+                  <button
+                    type="button"
+                    onClick={() => openLockModalFor('Пневма')}
+                    className="text-xs font-bold text-amber-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Открыть по коду</span>
+                  </button>
+                )}
+              </div>
               <div className="panel-surface p-3.5 sm:p-4 relative">
                 {!proUnlocked && (
-                  <div className="hidden lg:flex absolute inset-0 z-10 rounded-[inherit] bg-black/65 items-center justify-center p-4">
+                  <div className="hidden lg:flex absolute inset-0 z-10 rounded-[inherit] bg-black/65 backdrop-blur-[2px] items-center justify-center p-4">
                     <button
                       type="button"
-                      onClick={() => openLockModalFor('Свет')}
+                      onClick={() => openLockModalFor('Пневма')}
                       className="siren-btn active px-5 py-3 text-sm flex items-center gap-2"
                     >
                       <Lock className="w-4 h-4" aria-hidden="true" />
-                      <span>Как открыть раздел «Свет»</span>
+                      <span>Как открыть раздел «Пневма»</span>
                     </button>
                   </div>
                 )}
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleLightSelect('r')}
-                    aria-pressed={lightMode === 'r'}
-                    className={`siren-btn py-2.5 px-2 text-xs sm:text-sm ${
-                      lightMode === 'r' ? 'active' : ''
-                    }`}
-                  >
-                    Красн / син
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleLightSelect('w')}
-                    aria-pressed={lightMode === 'w'}
-                    className={`siren-btn py-2.5 px-2 text-xs sm:text-sm ${
-                      lightMode === 'w' ? 'active' : ''
-                    }`}
-                  >
-                    Белый строб
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleLightSelect('a')}
-                    aria-pressed={lightMode === 'a'}
-                    className={`siren-btn py-2.5 px-2 text-xs sm:text-sm ${
-                      lightMode === 'a' ? 'active' : ''
-                    }`}
-                  >
-                    Жёлтый
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setLightMode('')}
-                  className="siren-btn stop-switch w-full mt-2 py-2.5 text-sm"
-                >
-                  Выключить свет
-                </button>
+                <PnevmaConsole
+                  getEngine={() => engineRef.current}
+                  onHaptic={triggerHaptic}
+                />
               </div>
             </section>
 
-            {/* Settings & FX Section (Replaces FX tab in bottom bar and desktop sidebar) */}
+            {/* Acoustic FX Section (Restored 4th Bottom Dock Tab & Desktop Panel) */}
             <section
-              aria-label="Настройки пульта"
-              className={activeTab === 'settings' ? 'block' : 'hidden lg:block'}
+              aria-label="Усиление и эхо FX"
+              className={activeTab === 'fx' ? 'block' : 'hidden lg:block'}
             >
-              <h2 className="text-base font-extrabold text-white flex items-center gap-2 mb-1.5 px-1">
-                <Settings className="w-4 h-4 text-[var(--acc)] stroke-[2.2]" aria-hidden="true" />
-                <span>Настройки</span>
-              </h2>
-              <div className="panel-surface p-3.5 sm:p-4 space-y-4">
-                {/* Flag Selector (1, multiple, or all flags + Circassia) */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-white">Флаги на пульте</span>
-                    <button
-                      type="button"
-                      onClick={handleSelectAllFlags}
-                      className="text-[11px] font-bold text-[var(--acc)] hover:underline cursor-pointer"
-                    >
-                      Выбрать все ({FLAG_OPTIONS.length})
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {FLAG_OPTIONS.map((f) => {
-                      const active = enabledFlags.includes(f.id);
-                      return (
-                        <div
-                          key={f.id}
-                          className={`flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 transition-colors ${
-                            active
-                              ? 'border-[var(--acc)] bg-white/10'
-                              : 'border-white/10 bg-black/30 opacity-75'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleToggleFlag(f.id)}
-                            aria-pressed={active}
-                            className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
-                          >
-                            <SingleFlagSvg id={f.id} width={26} height={17} />
-                            <span className="text-xs font-bold text-white truncate">{f.label}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSelectSingleFlag(f.id)}
-                            title={`Оставить только флаг: ${f.label}`}
-                            className="text-[10px] font-extrabold text-[var(--acc)] px-1.5 py-0.5 rounded bg-black/45 hover:bg-black/70 shrink-0 cursor-pointer"
-                          >
-                            1
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+              <div className="flex items-center justify-between mb-2 px-1">
+                <h2 className="font-display text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center shrink-0">
+                    <Sliders className="w-3.5 h-3.5 text-emerald-300 stroke-[2.2]" aria-hidden="true" />
+                  </span>
+                  <span>FX · Усиление и звук</span>
+                </h2>
+                {!proUnlocked && (
+                  <button
+                    type="button"
+                    onClick={() => openLockModalFor('FX')}
+                    className="text-xs font-bold text-amber-300 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Открыть</span>
+                  </button>
+                )}
+              </div>
 
-                {/* Theme & Background Audio Quick Toggles */}
-                <div className="space-y-2 border-t border-white/10 pt-3">
-                  <span className="block text-xs font-bold text-white">Оформление и фон</span>
-                  <div className="grid grid-cols-2 gap-2">
+              <div className="panel-surface p-3.5 sm:p-4 relative space-y-3">
+                {!proUnlocked && (
+                  <div className="hidden lg:flex absolute inset-0 z-10 rounded-[inherit] bg-black/65 backdrop-blur-[2px] items-center justify-center p-4">
                     <button
                       type="button"
-                      onClick={() => {
-                        setUiTheme('hardware');
-                        storage.set('alpan_theme', 'hardware');
-                        triggerHaptic(8);
-                      }}
-                      className={`siren-btn py-2 px-2.5 text-xs ${
-                        uiTheme === 'hardware' ? 'active' : ''
-                      }`}
+                      onClick={() => openLockModalFor('FX')}
+                      className="siren-btn active px-5 py-3 text-sm flex items-center gap-2"
                     >
-                      Чёрный ABS
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUiTheme('glass');
-                        storage.set('alpan_theme', 'glass');
-                        triggerHaptic(8);
-                      }}
-                      className={`siren-btn py-2 px-2.5 text-xs ${
-                        uiTheme === 'glass' ? 'active' : ''
-                      }`}
-                    >
-                      Liquid Glass
+                      <Lock className="w-4 h-4" aria-hidden="true" />
+                      <span>Как открыть раздел «FX»</span>
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                )}
+
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-1.5">
+                    <span className="font-bold text-white">Усиление мощности</span>
+                    <span className="mono-nums font-bold text-amber-300">
+                      {fxBoost >= 2.48 ? 'МАКС (250%)' : `${Math.round(fxBoost * 100)}%`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={100}
+                      max={250}
+                      step={5}
+                      value={Math.round(fxBoost * 100)}
+                      aria-label="Усиление громкости в FX до максимума"
+                      onChange={(e) => {
+                        const boost = Number(e.target.value) / 100;
+                        setFxBoost(boost);
+                        engineRef.current?.setFxBoost(boost);
+                      }}
+                      className="flex-1"
+                    />
                     <button
                       type="button"
                       onClick={() => {
-                        setBgMusicMode('playback');
-                        storage.set('alpan_session_v2', 'playback');
-                        engineRef.current?.setSessionType('playback');
-                        triggerHaptic(8);
+                        const next = fxBoost >= 2.48 ? 1.0 : 2.5;
+                        setFxBoost(next);
+                        engineRef.current?.setFxBoost(next);
+                        if (next >= 2.48) {
+                          setVolume(1.0);
+                          engineRef.current?.setVolume(1.0);
+                          setToneVal(8000);
+                          engineRef.current?.setTone(8000);
+                        }
+                        triggerHaptic(12);
                       }}
-                      className={`siren-btn py-2 px-2.5 text-xs ${
-                        bgMusicMode === 'playback' ? 'active' : ''
+                      className={`siren-btn min-h-[36px] px-3 py-1 text-xs font-extrabold shrink-0 ${
+                        fxBoost >= 2.48 ? 'horn-active' : 'active'
                       }`}
                     >
-                      Только сирена
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBgMusicMode('ambient');
-                        storage.set('alpan_session_v2', 'ambient');
-                        engineRef.current?.setSessionType('ambient');
-                        triggerHaptic(8);
-                      }}
-                      className={`siren-btn py-2 px-2.5 text-xs ${
-                        bgMusicMode === 'ambient' ? 'active' : ''
-                      }`}
-                    >
-                      Поверх музыки
+                      {fxBoost >= 2.48 ? '100%' : 'МАКС'}
                     </button>
                   </div>
                 </div>
 
-                {/* Compact Assembled MAN Settings inside Settings Tab */}
-                <div className="border-t border-white/10 pt-3">
-                  <ManSettingsPanel
-                    manConfig={manConfig}
-                    manSiren={manSiren}
-                    manStyle={manStyle}
-                    onChangeConfig={handleManConfigChange}
-                    onChangeManSiren={handleManSirenChange}
-                    onChangeManStyle={handleManStyleChange}
+                <div>
+                  <div className="flex justify-between text-xs text-[var(--dim)] mb-1">
+                    <span>Эхо (улица)</span>
+                    <span className="mono-nums text-sky-300 font-bold">
+                      {Math.round(echoVal * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(echoVal * 100)}
+                    aria-label="Эхо улица"
+                    onChange={(e) => {
+                      const val = Number(e.target.value) / 100;
+                      setEchoVal(val);
+                      engineRef.current?.setEcho(val);
+                    }}
+                    className="w-full"
                   />
                 </div>
 
-                {/* Open Full Hardware Settings Modal + Quick File Picker */}
-                <div className="grid grid-cols-2 gap-2 border-t border-white/10 pt-3">
+                <div>
+                  <div className="flex justify-between text-xs text-[var(--dim)] mb-1">
+                    <span>Туннель (объёмное эхо)</span>
+                    <span className="mono-nums text-emerald-300 font-bold">
+                      {Math.round(tunnelVal * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(tunnelVal * 100)}
+                    aria-label="Туннель объёмное эхо"
+                    onChange={(e) => {
+                      const val = Number(e.target.value) / 100;
+                      setTunnelVal(val);
+                      engineRef.current?.setTunnel(val);
+                    }}
+                    className="w-full"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex justify-between text-xs text-[var(--dim)] mb-1">
+                    <span>Резкость звука (глухой → звонкий)</span>
+                    <span className="mono-nums text-white font-bold">{toneVal} Гц</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={800}
+                    max={8000}
+                    step={50}
+                    value={toneVal}
+                    aria-label="Резкость звука"
+                    onChange={(e) => {
+                      const freq = Number(e.target.value);
+                      setToneVal(freq);
+                      engineRef.current?.setTone(freq);
+                    }}
+                    className="w-full"
+                  />
+                </div>
+
+                <div className="pt-2 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -1806,227 +1812,19 @@ export default function App() {
                     }}
                     className="siren-btn py-2.5 px-3 text-xs flex items-center justify-center gap-1.5"
                   >
-                    <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>Все настройки</span>
+                    <Settings className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
+                    <span>Настройки MAN и пульта</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => radioInputRef.current?.click()}
                     className="siren-btn py-2.5 px-3 text-xs flex items-center justify-center gap-1.5"
                   >
-                    <FileAudio className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <FileAudio className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
                     <span className="truncate">
                       {engineSnap.radioName ? engineSnap.radioName : 'Трек RADIO'}
                     </span>
                   </button>
-                </div>
-
-                {/* Acoustic FX Boost Sub-block */}
-                <div className="border-t border-white/10 pt-3 relative space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                      <Sliders className="w-3.5 h-3.5 text-[var(--acc)]" aria-hidden="true" />
-                      <span>Усиление и эхо (FX)</span>
-                    </span>
-                    {!proUnlocked && (
-                      <button
-                        type="button"
-                        onClick={() => openLockModalFor('FX')}
-                        className="text-[11px] font-bold text-[var(--acc)] flex items-center gap-1 cursor-pointer"
-                      >
-                        <Lock className="w-3 h-3" aria-hidden="true" />
-                        <span>Открыть</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {!proUnlocked && (
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/45 p-2.5">
-                      <span className="text-[11px] text-white/75">
-                        Усиление 250%, эхо и туннель доступны после кода
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => openLockModalFor('FX')}
-                        className="siren-btn active px-3 py-1.5 text-xs shrink-0"
-                      >
-                        Код
-                      </button>
-                    </div>
-                  )}
-
-                  {proUnlocked && (
-                    <>
-                      <div>
-                        <div className="flex items-center justify-between text-xs mb-1">
-                          <span className="font-bold text-white">Усиление мощности</span>
-                          <span className="mono-nums font-extrabold text-[var(--acc)]">
-                            {fxBoost >= 2.48 ? 'МАКС (250%)' : `${Math.round(fxBoost * 100)}%`}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="range"
-                            min={100}
-                            max={250}
-                            step={5}
-                            value={Math.round(fxBoost * 100)}
-                            aria-label="Усиление громкости в FX до максимума"
-                            onChange={(e) => {
-                              const boost = Number(e.target.value) / 100;
-                              setFxBoost(boost);
-                              engineRef.current?.setFxBoost(boost);
-                            }}
-                            className="flex-1 accent-[var(--acc)]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const next = fxBoost >= 2.48 ? 1.0 : 2.5;
-                              setFxBoost(next);
-                              engineRef.current?.setFxBoost(next);
-                              if (next >= 2.48) {
-                                setVolume(1.0);
-                                engineRef.current?.setVolume(1.0);
-                                setToneVal(8000);
-                                engineRef.current?.setTone(8000);
-                              }
-                              triggerHaptic(12);
-                            }}
-                            className={`siren-btn min-h-[32px] px-2.5 py-1 text-xs font-extrabold shrink-0 ${
-                              fxBoost >= 2.48 ? 'horn-active' : 'active'
-                            }`}
-                          >
-                            {fxBoost >= 2.48 ? '100%' : 'МАКС'}
-                          </button>
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="flex justify-between text-xs text-[var(--dim)] mb-1">
-                          <span>Эхо (улица)</span>
-                          <span className="mono-nums text-white font-bold">
-                            {Math.round(echoVal * 100)}%
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          value={Math.round(echoVal * 100)}
-                          aria-label="Эхо улица"
-                          onChange={(e) => {
-                            const val = Number(e.target.value) / 100;
-                            setEchoVal(val);
-                            engineRef.current?.setEcho(val);
-                          }}
-                          className="w-full accent-[var(--acc)]"
-                        />
-                      </div>
-
-                      <div>
-                        <div className="flex justify-between text-xs text-[var(--dim)] mb-1">
-                          <span>Туннель (объёмное эхо)</span>
-                          <span className="mono-nums text-white font-bold">
-                            {Math.round(tunnelVal * 100)}%
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          value={Math.round(tunnelVal * 100)}
-                          aria-label="Туннель объёмное эхо"
-                          onChange={(e) => {
-                            const val = Number(e.target.value) / 100;
-                            setTunnelVal(val);
-                            engineRef.current?.setTunnel(val);
-                          }}
-                          className="w-full accent-[var(--acc)]"
-                        />
-                      </div>
-
-                      <div>
-                        <div className="flex justify-between text-xs text-[var(--dim)] mb-1">
-                          <span>Резкость звука (глухой → звонкий)</span>
-                          <span className="mono-nums text-white font-bold">{toneVal} Гц</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={800}
-                          max={8000}
-                          step={50}
-                          value={toneVal}
-                          aria-label="Резкость звука"
-                          onChange={(e) => {
-                            const freq = Number(e.target.value);
-                            setToneVal(freq);
-                            engineRef.current?.setTone(freq);
-                          }}
-                          className="w-full accent-[var(--acc)]"
-                        />
-                      </div>
-                    </>
-                  )}
-                  {/* Add to Home Screen Quick Card inside Settings tab */}
-                  <div className="rounded-xl border border-white/12 bg-black/35 p-3 space-y-2">
-                    <div className="flex items-center gap-2.5">
-                      <img
-                        src="pwa-192x192.png"
-                        alt="Иконка Alpan 7007"
-                        className="w-10 h-10 rounded-xl border border-white/20 shrink-0 object-cover"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <span className="block text-xs font-extrabold text-white">
-                          Добавить на главный экран
-                        </span>
-                        <span className="block text-[11px] text-[var(--dim)]">
-                          {pwaInstall.isInstalled
-                            ? 'Уже установлено как приложение'
-                            : 'Быстрый запуск и стабильный звук'}
-                        </span>
-                      </div>
-                      {!pwaInstall.isInstalled && pwaInstall.isInstallable && (
-                        <button
-                          type="button"
-                          onClick={() => void pwaInstall.install()}
-                          className="siren-btn active px-3 py-1.5 text-xs flex items-center gap-1 shrink-0"
-                        >
-                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Добавить</span>
-                        </button>
-                      )}
-                    </div>
-                    {!pwaInstall.isInstalled && (
-                      <div className="text-[11px] text-white/80 leading-relaxed space-y-1">
-                        <p>
-                          <strong className="text-white">iPhone (Safari):</strong> нажми{' '}
-                          <span className="text-[var(--acc)] font-semibold">«Поделиться»</span> (квадрат со стрелкой вверх) →{' '}
-                          <span className="text-white font-semibold">«На экран Домой»</span> → «Добавить».
-                        </p>
-                        <p>
-                          <strong className="text-white">Android (Chrome):</strong> открой меню{' '}
-                          <span className="text-[var(--acc)] font-semibold">⋮</span> →{' '}
-                          <span className="text-white font-semibold">«Добавить на гл. экран»</span> или «Установить приложение».
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  <a
-                    href={ALPAN_CHANNEL_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center justify-between gap-2.5 rounded-xl border border-[#2AABEE]/45 bg-[#2AABEE]/12 hover:bg-[#2AABEE]/20 px-3 py-2 text-xs text-white no-underline transition-colors mt-1"
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <svg viewBox="0 0 24 24" className="w-4 h-4 text-[#56bfff] shrink-0" fill="currentColor" aria-hidden="true">
-                        <path d="M21.94 3.46a1.5 1.5 0 0 0-1.56-.25L2.64 10.36a1.25 1.25 0 0 0 .06 2.34l4.52 1.53 1.75 5.45a1 1 0 0 0 1.66.41l2.63-2.58 4.4 3.25a1.5 1.5 0 0 0 2.36-.9L22.3 4.82a1.5 1.5 0 0 0-.36-1.36Zm-4.08 4.15-7.43 6.72-.31 3.12-1.15-3.68 8.89-6.16Z" />
-                      </svg>
-                      <span className="font-bold truncate">Telegram-канал @alpanhazard</span>
-                    </span>
-                    <span className="text-[11px] font-bold text-[#56bfff] shrink-0">Перейти</span>
-                  </a>
                 </div>
               </div>
             </section>
@@ -2034,22 +1832,22 @@ export default function App() {
         </div>
 
         {/* Global Persistent Footer */}
-        <footer className="mt-3 pt-2 border-t border-white/10 flex justify-center">
+        <footer className="mt-4 pt-2.5 border-t border-white/10 flex justify-center">
           <BrandWatermark compact flags={enabledFlags} />
         </footer>
       </div>
 
-      {/* Compact Mobile Bottom Navigation */}
+      {/* Compact Mobile Bottom Navigation (4 tabs: Сирена | СГУ | Пневма | FX) */}
       <nav
         aria-label="Разделы пульта"
-        className="bottom-dock lg:hidden fixed left-1/2 -translate-x-1/2 bottom-[calc(6px+env(safe-area-inset-bottom))] w-[min(420px,calc(100%-12px))] grid grid-cols-4 p-1 rounded-[18px] z-20"
+        className="bottom-dock lg:hidden fixed left-1/2 -translate-x-1/2 bottom-[calc(8px+env(safe-area-inset-bottom))] w-[min(420px,calc(100%-16px))] grid grid-cols-4 p-1 rounded-[20px] z-20"
       >
         {(
           [
             { id: 'siren', label: 'Сирена', icon: Radio, pro: false },
             { id: 'modes', label: 'СГУ', icon: Waves, pro: true },
-            { id: 'light', label: 'Свет', icon: Lightbulb, pro: true },
-            { id: 'settings', label: 'Настройки', icon: Settings, pro: false },
+            { id: 'pnevma', label: 'Пневма', icon: Gauge, pro: true },
+            { id: 'fx', label: 'FX', icon: Sliders, pro: true },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
@@ -2062,15 +1860,17 @@ export default function App() {
               onClick={() => handleTabSelect(item.id, item.pro)}
               aria-label={locked ? `${item.label} (закрыто)` : item.label}
               aria-current={isActive ? 'page' : undefined}
-              className={`min-h-[44px] flex flex-col items-center justify-center rounded-[14px] transition-colors relative cursor-pointer ${
-                isActive ? 'bg-white/15 text-[var(--acc)]' : 'text-[var(--dim)]'
+              className={`min-h-[46px] flex flex-col items-center justify-center rounded-[15px] transition-all relative cursor-pointer ${
+                isActive
+                  ? 'bg-gradient-to-b from-amber-500/22 to-amber-500/10 text-amber-300 border border-amber-400/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
               }`}
             >
               <div className="relative">
                 <Icon className="w-4.5 h-4.5 stroke-[2.2]" aria-hidden="true" />
                 {locked && (
                   <Lock
-                    className="w-2.5 h-2.5 text-[var(--acc)] absolute -top-1 -right-2.5 stroke-[2.6]"
+                    className="w-2.5 h-2.5 text-amber-400 absolute -top-1 -right-2.5 stroke-[2.6]"
                     aria-hidden="true"
                   />
                 )}
@@ -2084,7 +1884,7 @@ export default function App() {
       {/* Settings Modal */}
       {settingsOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
           aria-labelledby="settings-title"
@@ -2094,7 +1894,7 @@ export default function App() {
         >
           <div className="panel-surface w-full max-w-md max-h-[88dvh] overflow-y-auto p-5 space-y-5">
             <div className="flex items-center justify-between gap-3">
-              <h2 id="settings-title" className="text-lg font-extrabold text-white">
+              <h2 id="settings-title" className="font-display text-base sm:text-lg font-extrabold text-white">
                 Настройки пульта
               </h2>
               <button
@@ -2248,6 +2048,7 @@ export default function App() {
                 manConfig={manConfig}
                 manSiren={manSiren}
                 manStyle={manStyle}
+                sguSystem={sguSystem}
                 onChangeConfig={handleManConfigChange}
                 onChangeManSiren={handleManSirenChange}
                 onChangeManStyle={handleManStyleChange}
@@ -2499,7 +2300,7 @@ export default function App() {
                 <path d="M21.94 3.46a1.5 1.5 0 0 0-1.56-.25L2.64 10.36a1.25 1.25 0 0 0 .06 2.34l4.52 1.53 1.75 5.45a1 1 0 0 0 1.66.41l2.63-2.58 4.4 3.25a1.5 1.5 0 0 0 2.36-.9L22.3 4.82a1.5 1.5 0 0 0-.36-1.36Zm-4.08 4.15-7.43 6.72-.31 3.12-1.15-3.68 8.89-6.16Z" />
               </svg>
             </div>
-            <h2 id="gate-title" className="text-lg font-extrabold text-white mb-1.5">
+            <h2 id="gate-title" className="font-display text-base sm:text-lg font-bold text-white mb-1.5">
               Алпан ВПН Бот
             </h2>
             <p className="text-xs text-white/85 mb-3.5 leading-relaxed">
@@ -2548,7 +2349,7 @@ export default function App() {
       {/* Pro Unlock Modal with Clear Step-by-Step Guide & Channel Link After Unlock */}
       {lockModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
           aria-labelledby="lock-title"
@@ -2568,11 +2369,11 @@ export default function App() {
                   </svg>
                 </div>
                 <div>
-                  <h2 id="lock-title" className="text-lg font-extrabold text-white">
+                  <h2 id="lock-title" className="font-display text-base sm:text-lg font-bold text-white">
                     Доступ открыт!
                   </h2>
                   <p className="text-xs text-white/80 mt-1 leading-relaxed">
-                    Все СГУ, свет и FX разблокированы. Подпишись на наш Telegram-канал с обновлениями и звуками:
+                    Все СГУ, пневма и FX разблокированы. Подпишись на наш Telegram-канал с обновлениями и звуками:
                   </p>
                 </div>
 
@@ -2608,11 +2409,11 @@ export default function App() {
               <>
                 <div className="flex items-start justify-between gap-2 mb-2">
                   <div>
-                    <h2 id="lock-title" className="text-lg font-extrabold text-white">
-                      {lockTargetSection ? `Как открыть раздел «${lockTargetSection}»` : 'Открыть доступ к СГУ, Свет и FX'}
+                    <h2 id="lock-title" className="font-display text-base sm:text-lg font-bold text-white">
+                      {lockTargetSection ? `Как открыть раздел «${lockTargetSection}»` : 'Открыть доступ к СГУ, Пневме и FX'}
                     </h2>
                     <p className="text-xs text-[var(--acc)] font-semibold mt-0.5">
-                      Открывает сразу: пульты СГУ «Hazard Silver», «HAZARD ALPAN», «K-13», «Элина Смерч» и «Грач», свет и усиление FX
+                      Открывает сразу: пульты СГУ «Hazard Silver», «HAZARD ALPAN», «K-13», «Элина Смерч» и «Грач», пневмоподвеска и усиление FX
                     </p>
                   </div>
                   <button
@@ -2720,14 +2521,14 @@ export default function App() {
       {/* Microphone Audio Session Warning Modal (for PTT mic talkover) */}
       {micWarningOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-black/75"
+          className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-black/75 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
           aria-labelledby="mic-warn-title"
         >
           <div className="panel-surface w-full max-w-sm p-5 text-left">
             <div className="flex items-start justify-between gap-3 mb-2">
-              <h2 id="mic-warn-title" className="text-base font-extrabold text-white flex items-center gap-2">
+              <h2 id="mic-warn-title" className="font-display text-sm sm:text-base font-bold text-white flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-[var(--acc)] shrink-0" aria-hidden="true" />
                 <span>Микрофон для громкой связи (PTT)</span>
               </h2>
@@ -2748,9 +2549,14 @@ export default function App() {
                 type="button"
                 onClick={async () => {
                   setMicConfirmed(true);
+                  storage.set('alpan_mic_ok', '1');
                   setMicWarningOpen(false);
+                  micAuthPendingRef.current = true;
                   const ok = await engineRef.current?.authorizeMic();
+                  micAuthPendingRef.current = false;
                   if (!ok) {
+                    setMicConfirmed(false);
+                    storage.set('alpan_mic_ok', '0');
                     setMicStatusMsg(engineRef.current?.lastMicError || 'Нет доступа к микрофону.');
                   }
                 }}
@@ -2766,47 +2572,6 @@ export default function App() {
                 className="w-full py-2 text-xs text-[var(--dim)] hover:text-white"
               >
                 Отмена
-              </button>
-            </div>
-            <BrandWatermark compact flags={enabledFlags} className="mt-3 pt-2.5 border-t border-white/10" />
-          </div>
-        </div>
-      )}
-
-      {/* Photosensitive Epilepsy Warning Modal */}
-      {strobeConfirmOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-black/80"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="strobe-warn-title"
-        >
-          <div className="panel-surface w-full max-w-sm p-5 text-left">
-            <h2 id="strobe-warn-title" className="text-base font-extrabold text-white flex items-center gap-2 mb-2">
-              <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" aria-hidden="true" />
-              <span>Предупреждение о стробоскопе</span>
-            </h2>
-            <p className="text-xs text-white/80 leading-relaxed mb-3.5">
-              Белый строб создаёт высокочастотные вспышки (&gt;10 Гц), которые могут вызвать дискомфорт у людей с фотосенситивной эпилепсией.
-            </p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setStrobeConfirmOpen(false)}
-                className="siren-btn flex-1 py-2.5 text-xs"
-              >
-                Отмена
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setStrobeAcknowledged(true);
-                  setStrobeConfirmOpen(false);
-                  setLightMode('w');
-                }}
-                className="siren-btn horn-active flex-1 py-2.5 text-xs"
-              >
-                Включить
               </button>
             </div>
             <BrandWatermark compact flags={enabledFlags} className="mt-3 pt-2.5 border-t border-white/10" />

@@ -39,7 +39,7 @@ export const MAN_PRESETS: ManPresetMeta[] = [
   {
     id: 'standard',
     label: 'Стандарт',
-    hint: '505–1785 Гц · >350 мс → PULSAR',
+    hint: '505–1785 Гц · классика',
     config: {
       presetId: 'standard',
       fMin: 505,

@@ -25,7 +25,7 @@ export const LiveHzReadout: React.FC<{
   return (
     <span
       ref={spanRef}
-      className="mono-nums text-xs sm:text-sm font-bold text-white/80 shrink-0"
+      className="mono-nums text-xs sm:text-sm font-semibold text-amber-300/90 shrink-0"
     />
   );
 });
@@ -50,12 +50,14 @@ export const LiveLedBar: React.FC<TelemetrySubscriberProps> = React.memo(
         const el = children[i] as HTMLElement;
         const lit = i < activeLeds;
         el.style.backgroundColor = !lit
-          ? 'rgba(255,255,255,0.14)'
+          ? 'rgba(255,255,255,0.10)'
           : i >= 14
-          ? '#ff495c'
-          : i >= 12
-          ? '#ffd46b'
-          : '#90d65c';
+          ? '#f43f5e'
+          : i >= 11
+          ? '#f59e0b'
+          : i >= 8
+          ? '#38bdf8'
+          : '#34d399';
       }
     };
 
@@ -67,9 +69,13 @@ export const LiveLedBar: React.FC<TelemetrySubscriberProps> = React.memo(
     }, [powered, volume, subscribe]);
 
     return (
-      <div ref={containerRef} className="flex items-center gap-[2px] h-3.5" aria-hidden="true">
+      <div ref={containerRef} className="flex items-center gap-[2.5px] h-3.5" aria-hidden="true">
         {Array.from({ length: 16 }).map((_, idx) => (
-          <span key={idx} className="w-1.5 h-3.5 rounded-[1px]" style={{ backgroundColor: 'rgba(255,255,255,0.14)' }} />
+          <span
+            key={idx}
+            className="w-1.5 h-3.5 rounded-[2px] transition-colors duration-75"
+            style={{ backgroundColor: 'rgba(255,255,255,0.10)' }}
+          />
         ))}
       </div>
     );

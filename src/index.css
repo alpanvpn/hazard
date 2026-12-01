@@ -1,49 +1,52 @@
 @import "tailwindcss";
 
-/* Default theme: Authentic Premier Hazard 7007 Matte Black ABS Hardware */
+/* Default theme: Smoked Obsidian Studio Hardware */
 :root,
 :root[data-theme="hardware"] {
-  --bg: #07080b;
-  --surface: #121419;
-  --surface-border: rgba(255, 255, 255, 0.14);
+  --bg: #05060a;
+  --surface: linear-gradient(168deg, rgba(24, 29, 41, 0.90) 0%, rgba(11, 14, 21, 0.96) 100%);
+  --surface-border: rgba(255, 255, 255, 0.13);
   --surface-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.78),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --tx: #f4f6f9;
-  --dim: #9ba3b2;
-  --acc: #f0c419;
-  --acc-dim: rgba(240, 196, 25, 0.45);
-  --r: #ff3b4e;
-  --b: #2f7bff;
-  --ok: #8ce05a;
-  --radius-card: 16px;
+    0 18px 40px rgba(0, 0, 0, 0.72),
+    0 2px 8px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  --tx: #f8fafc;
+  --dim: #94a3b8;
+  --acc: #f59e0b;
+  --acc-dim: rgba(245, 158, 11, 0.45);
+  --sky: #38bdf8;
+  --r: #f43f5e;
+  --b: #3b82f6;
+  --ok: #34d399;
+  --radius-card: 18px;
 }
 
 /* Optional theme: Liquid Glass */
 :root[data-theme="glass"] {
-  --bg: #070a12;
-  --surface: rgba(255, 255, 255, 0.09);
+  --bg: #050811;
+  --surface: linear-gradient(165deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.05) 100%);
   --surface-border: rgba(255, 255, 255, 0.22);
   --surface-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.32),
-    0 12px 34px rgba(0, 0, 0, 0.46);
-  --tx: #f4f6fb;
-  --dim: rgba(244, 246, 251, 0.68);
-  --acc: #ffd46b;
-  --acc-dim: rgba(255, 212, 107, 0.5);
-  --r: #ff3b4e;
-  --b: #2f7bff;
-  --ok: #7dffa6;
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    0 16px 38px rgba(0, 0, 0, 0.50);
+  --tx: #f8fafc;
+  --dim: rgba(226, 232, 240, 0.72);
+  --acc: #fbbf24;
+  --acc-dim: rgba(251, 191, 36, 0.5);
+  --sky: #38bdf8;
+  --r: #fb7185;
+  --b: #60a5fa;
+  --ok: #34d399;
   --radius-card: 22px;
 }
 
 /* SGU Hardware Accent Overrides */
-[data-sgu="hazard"]        { --sgu-line: #e9be18; --sgu-label: #f4cc2a; }
+[data-sgu="hazard"]        { --sgu-line: #f59e0b; --sgu-label: #fbbf24; }
 [data-sgu="hazard_silver"] { --sgu-line: #ff7a18; --sgu-label: #ff9a3c; }
 [data-sgu="hazard_alpan"]  { --sgu-line: #ef2b24; --sgu-label: #f87171; }
 [data-sgu="k13"]           { --sgu-line: #f59e0b; --sgu-label: #fbbf24; }
 [data-sgu="elina"]         { --sgu-line: #38bdf8; --sgu-label: #7dd3fc; }
-[data-sgu="grach"]         { --sgu-line: #f87171; --sgu-label: #fca5a5; }
+[data-sgu="grach"]         { --sgu-line: #f43f5e; --sgu-label: #fda4af; }
 
 * {
   box-sizing: border-box;
@@ -56,10 +59,16 @@ body {
   min-height: 100%;
   background: var(--bg);
   color: var(--tx);
-  font-family: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "Onest", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   overflow-x: hidden;
   touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: "Unbounded", "Onest", sans-serif;
+  letter-spacing: -0.025em;
 }
 
 .no-select {
@@ -69,7 +78,7 @@ body {
 }
 
 .mono-nums {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-variant-numeric: tabular-nums;
 }
 
@@ -78,18 +87,22 @@ body {
   border: 1px solid var(--surface-border);
   border-radius: var(--radius-card);
   box-shadow: var(--surface-shadow);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   position: relative;
 }
 
-/* Zero-lag Background Glow: Blue top-left & Red bottom-right patrol ambiance */
+/* Multi-accent Atmospheric Stage Glow (Cobalt + Warm Amber + Crimson + Subtle Emerald) */
 .bg-mesh {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 68% 52% at 10% 8%, rgba(47, 123, 255, 0.22), transparent 68%),
-    radial-gradient(ellipse 68% 52% at 90% 92%, rgba(255, 59, 78, 0.20), transparent 68%),
+    radial-gradient(ellipse 62% 48% at 8% 6%, rgba(56, 189, 248, 0.16), transparent 65%),
+    radial-gradient(ellipse 52% 42% at 88% 10%, rgba(245, 158, 11, 0.12), transparent 62%),
+    radial-gradient(ellipse 65% 50% at 90% 94%, rgba(244, 63, 94, 0.17), transparent 66%),
+    radial-gradient(ellipse 50% 42% at 14% 92%, rgba(52, 211, 153, 0.08), transparent 64%),
     var(--bg);
 }
 
@@ -98,39 +111,14 @@ body.siren-active .bg-mesh::after {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 15% 15%, rgba(47, 123, 255, 0.22), transparent 48%),
-    radial-gradient(circle at 85% 85%, rgba(255, 59, 78, 0.22), transparent 48%);
+    radial-gradient(circle at 15% 15%, rgba(59, 130, 246, 0.24), transparent 48%),
+    radial-gradient(circle at 85% 85%, rgba(244, 63, 94, 0.24), transparent 48%);
   animation: beacon-pulse 0.65s steps(1) infinite;
 }
 
 @keyframes beacon-pulse {
   0%, 49% { opacity: 1; }
   50%, 100% { opacity: 0.28; }
-}
-
-/* Strobe lightbar overlay */
-.flash-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  pointer-events: none;
-  opacity: 0;
-}
-.flash-overlay.r { opacity: 1; animation: flash-rb 0.48s steps(1) infinite; }
-.flash-overlay.w { opacity: 1; animation: flash-white 0.095s steps(1) infinite; }
-.flash-overlay.a { opacity: 1; animation: flash-amber 0.78s steps(1) infinite; }
-
-@keyframes flash-rb {
-  0% { background: rgba(255, 0, 32, 0.7); }
-  50% { background: rgba(0, 72, 255, 0.7); }
-}
-@keyframes flash-white {
-  0% { background: rgba(255, 255, 255, 0.9); }
-  50% { background: rgba(0, 0, 0, 0.18); }
-}
-@keyframes flash-amber {
-  0% { background: rgba(255, 174, 0, 0.72); }
-  50% { background: transparent; }
 }
 
 /* ============================================================
@@ -534,20 +522,20 @@ body.siren-active .bg-mesh::after {
     0 5px 12px rgba(0, 0, 0, 0.72);
 }
 
-/* Tactile Standard Buttons */
+/* Tactile Modern Bento Buttons */
 .siren-btn {
-  border: 1px solid #353b4a;
-  border-bottom: 2.5px solid #08090c;
-  background: linear-gradient(180deg, #242833 0%, #151820 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 2.5px solid rgba(0, 0, 0, 0.72);
+  background: linear-gradient(180deg, rgba(38, 45, 61, 0.88) 0%, rgba(20, 24, 34, 0.96) 100%);
   color: var(--tx);
-  border-radius: 11px;
+  border-radius: 12px;
   min-height: 44px;
   font-weight: 700;
   cursor: pointer;
   box-shadow:
-    0 3px 8px rgba(0, 0, 0, 0.52),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  transition: transform 0.06s ease, background 0.12s ease, border-color 0.12s ease;
+    0 4px 12px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 0.06s ease, background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
   touch-action: manipulation;
 }
 
@@ -557,45 +545,86 @@ body.siren-active .bg-mesh::after {
 }
 
 .siren-btn.active {
-  background: linear-gradient(180deg, #423414 0%, #241c09 100%);
-  border-color: var(--sgu-line, #e9be18);
-  color: #fef08a;
-  box-shadow: 0 0 14px rgba(233, 190, 24, 0.28);
+  background: linear-gradient(180deg, rgba(78, 56, 15, 0.95) 0%, rgba(39, 28, 9, 0.98) 100%);
+  border-color: rgba(245, 158, 11, 0.85);
+  color: #fde68a;
+  box-shadow:
+    0 0 18px rgba(245, 158, 11, 0.24),
+    inset 0 1px 0 rgba(254, 243, 199, 0.28);
 }
 
 /* Solid Gold Preset/Active Accent Button */
 .siren-btn.gold-solid {
-  background: linear-gradient(180deg, #f5ce2c 0%, #d4a308 100%);
-  border-color: #fde047;
-  border-bottom-color: #854d0e;
-  color: #140f02;
+  background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
+  border-color: #fde68a;
+  border-bottom-color: #78350f;
+  color: #140c02;
   box-shadow:
-    0 4px 12px rgba(234, 179, 8, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    0 6px 16px rgba(245, 158, 11, 0.30),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
 }
 
 .siren-btn.horn-active {
-  background: linear-gradient(180deg, #521820 0%, #2f0d12 100%);
-  border-color: rgba(255, 79, 96, 0.88);
-  color: #fff;
-  box-shadow: 0 0 14px rgba(255, 59, 78, 0.35);
+  background: linear-gradient(180deg, #691727 0%, #3b0b15 100%);
+  border-color: rgba(251, 113, 133, 0.88);
+  color: #fff1f2;
+  box-shadow:
+    0 0 18px rgba(244, 63, 94, 0.34),
+    inset 0 1px 0 rgba(255, 228, 230, 0.24);
 }
 
 .stop-switch {
-  background: linear-gradient(180deg, #5c1922 0%, #310d12 58%, #21080c 100%);
-  border: 1.5px solid #a63444;
+  background: linear-gradient(180deg, #74192a 0%, #450d18 58%, #2a070e 100%);
+  border: 1.5px solid rgba(244, 63, 94, 0.72);
   border-bottom: 3.5px solid #160407;
   color: #ffe4e6;
   box-shadow:
-    0 4px 12px rgba(127, 29, 29, 0.45),
-    inset 0 1px 0 rgba(255, 200, 205, 0.24);
+    0 8px 20px rgba(190, 18, 60, 0.32),
+    inset 0 1px 0 rgba(255, 200, 210, 0.28);
 }
 
-/* Bottom Navigation Bar */
+/* Frosted Bottom Navigation Bar */
 .bottom-dock {
-  background: rgba(12, 14, 18, 0.96);
-  border: 1px solid #262a34;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.85);
+  background: rgba(11, 14, 22, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Modern Custom Range Sliders */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.10));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #fde68a 0%, #f59e0b 100%);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7), 0 0 10px rgba(245, 158, 11, 0.45);
+  transition: transform 0.1s ease;
+}
+input[type="range"]::-webkit-slider-thumb:active {
+  transform: scale(1.15);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #fde68a 0%, #f59e0b 100%);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
 }
 
 button:focus-visible,
@@ -683,7 +712,7 @@ body.gated #app-shell {
   border: 0;
   border-radius: 999px;
   padding: 3px 8px;
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -708,9 +737,9 @@ body.gated #app-shell {
   border: 2px solid #2b303a;
   border-bottom: 4px solid #090b0e;
   background: linear-gradient(180deg, #21252f 0%, #14171e 55%, #0e1015 100%);
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 15.5px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.14em;
   padding: 0 18px;
   cursor: pointer;
@@ -769,7 +798,7 @@ body.gated #app-shell {
   border-radius: 7px;
   background: transparent;
   color: rgba(244, 246, 249, 0.72);
-  font-family: "Manrope", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "Onest", -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.01em;

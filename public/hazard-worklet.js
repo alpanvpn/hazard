@@ -5,7 +5,7 @@
   const PAT = {
     wail:   { lo: 520, hi: 1790, up: 4.30,  down: 4.00,  smooth: 0.052 },
     yelp:   { lo: 540, hi: 1780, up: 0.162, down: 0.168, smooth: 0.004 },
-    hilo:   { hi: 1095, lo: 665, half: 0.545, smooth: 0.003 },
+    hilo:   { hi: 980, lo: 680, half: 0.500, smooth: 0.004 },
     phaser: { lo: 710, hi: 1690, up: 0.025, down: 0.027, smooth: 0.0018 },
     melody: { lo: 600, hi: 1200, smooth: 0.006 },
   };
@@ -14,7 +14,7 @@
   const SILVER_PAT = {
     wail:   { lo: 516, hi: 1765, up: 3.70,  down: 3.85,  smooth: 0.050 },
     yelp:   { lo: 525, hi: 1765, up: 0.166, down: 0.170, smooth: 0.0032 },
-    hilo:   { hi: 1100, lo: 670, half: 0.545, smooth: 0.0028 },
+    hilo:   { hi: 980, lo: 680, half: 0.500, smooth: 0.004 },
     phaser: { lo: 710, hi: 1710, up: 0.026, down: 0.028, smooth: 0.0018 },
     melody: { lo: 600, hi: 1200, smooth: 0.006 },
   };
@@ -64,6 +64,33 @@
     }
     for (let i = 0; i < TABLE_SIZE; i++) {
       WAVE[i] *= p1 > 0 ? 0.86 / p1 : 1;
+    }
+  }
+
+  // Clean Premier Hazard 7007 MAN wavetable (exact smooth Fourier spectrum measured from reference video & tone.wav)
+  const HAZARD_MAN_WAVE = new Float32Array(TABLE_SIZE);
+  {
+    const manHarmonics = [
+      [1, 1.000],
+      [2, 0.019],
+      [3, 0.028],
+      [4, 0.003],
+      [5, 0.012],
+      [6, 0.002],
+      [7, 0.003],
+    ];
+    let mp = 0;
+    for (let i = 0; i < TABLE_SIZE; i++) {
+      const th = (2 * Math.PI * i) / TABLE_SIZE;
+      let v = 0;
+      for (let h = 0; h < manHarmonics.length; h++) {
+        v += manHarmonics[h][1] * Math.sin(manHarmonics[h][0] * th);
+      }
+      HAZARD_MAN_WAVE[i] = v;
+      if (Math.abs(v) > mp) mp = Math.abs(v);
+    }
+    for (let i = 0; i < TABLE_SIZE; i++) {
+      HAZARD_MAN_WAVE[i] *= mp > 0 ? 0.72 / mp : 1;
     }
   }
 
@@ -154,16 +181,21 @@
     return tbl[i0] + (tbl[i1] - tbl[i0]) * fr;
   }
 
-  function readLinear(pcm, pos, le) {
+  function readCubic(pcm, pos, le) {
     const len = le > 0 && le <= pcm.length ? le : pcm.length;
     if (len === 0) return 0;
     const i = pos | 0;
     if (i < 0) return pcm[0];
     if (i >= len) return pcm[len - 1];
     const fr = pos - i;
-    const a = pcm[i];
-    const b = i + 1 < len ? pcm[i + 1] : pcm[0];
-    return a + (b - a) * fr;
+    const p0 = pcm[i > 0 ? i - 1 : 0];
+    const p1 = pcm[i];
+    const p2 = pcm[i + 1 < len ? i + 1 : len - 1];
+    const p3 = pcm[i + 2 < len ? i + 2 : len - 1];
+    const a0 = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3;
+    const a1 = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3;
+    const a2 = -0.5 * p0 + 0.5 * p2;
+    return ((a0 * fr + a1) * fr + a2) * fr + p1;
   }
 
   function getLoopXf(ls, le, maxXf) {
@@ -176,14 +208,14 @@
     const len = le > 0 && le <= pcm.length ? le : pcm.length;
     if (len === 0) return 0;
     const xf = getLoopXf(ls, len, maxXf);
-    const s1 = readLinear(pcm, pos, len);
+    const s1 = readCubic(pcm, pos, len);
     const distToEnd = len - pos;
     if (xf > 0 && distToEnd < xf && pos >= ls) {
       const t = 1 - distToEnd / xf;
       const w1 = Math.cos(t * Math.PI * 0.5);
       const w2 = Math.sin(t * Math.PI * 0.5);
       const wrapPos = ls + (xf - distToEnd);
-      const s2 = readLinear(pcm, wrapPos, len);
+      const s2 = readCubic(pcm, wrapPos, len);
       return s1 * w1 + s2 * w2;
     }
     return s1;
@@ -244,6 +276,10 @@
       this.melodyStepDur = DEFAULT_MELODY_STEP_DUR;
       this.melodySharp = false;
       this.melodyIsSweep = true;
+      this.manLo = MAN.lo;
+      this.manHi = MAN.hi;
+      this.manSpeed = 1.0;
+      this.manTailAmp = 0;
       this.mf = 0;
       this.manDir = 1;
       this.manIdleT = 99;
@@ -253,8 +289,10 @@
       this.manWasHeld = false;
       this.shortT = -1;
       this.cutFade = false;
+      this.toneCoastT = 0;
 
       this.curSrcKey = '';
+      this.recPositions = {};
       this._specKind = '';
       this._specEntry = null;
       this._specXf = 0;
@@ -280,13 +318,13 @@
       this.gm = 1;
 
       const k = (sec) => 1 - Math.exp(-1 / (sec * sr));
-      this.kAmp = k(0.0028);
+      this.kAmp = k(0.0022);
       this.kAmpOff = k(0.009);
-      this.kAmpCut = k(0.0048);
-      this.kFastSwitch = k(0.0032);
-      this.kHornOn = k(0.0018);
+      this.kAmpCut = k(0.0042);
+      this.kFastSwitch = k(0.0018);
+      this.kHornOn = k(0.0016);
       this.kHornOff = k(0.0042);
-      this.kHornLp = k(1 / (2 * Math.PI * 3600));
+      this.kHornLp = k(1 / (2 * Math.PI * 3400));
       this.kCabHp = Math.exp((-2 * Math.PI * 300) / sr);
       this.kCabLp = k(1 / (2 * Math.PI * 3500));
       this.kMute = k(0.0045);
@@ -319,6 +357,15 @@
         if (typeof m.analog === 'boolean') this.silverOpts.analog = m.analog;
         if (typeof m.powerLevel === 'number') this.silverOpts.powerLevel = m.powerLevel;
       } else if (m.type === 'melodyConfig') {
+        if (typeof m.fMin === 'number' && Number.isFinite(m.fMin)) {
+          this.manLo = Math.max(300, Math.min(2200, m.fMin));
+        }
+        if (typeof m.fMax === 'number' && Number.isFinite(m.fMax)) {
+          this.manHi = Math.max(this.manLo + 40, Math.min(2500, m.fMax));
+        }
+        if (typeof m.speed === 'number' && Number.isFinite(m.speed)) {
+          this.manSpeed = Math.max(0.5, Math.min(2.5, m.speed));
+        }
         if (Array.isArray(m.notes) && m.notes.length >= 2) {
           const clean = [];
           for (let i = 0; i < Math.min(12, m.notes.length); i++) {
@@ -383,6 +430,7 @@
       this.mf = 0;
       this.manDir = 1;
       this.manIdleT = 99;
+      this.manTailAmp = 0;
       this.trill = false;
       this.wasFalling = false;
       this.manWasHeld = false;
@@ -390,7 +438,9 @@
       this.shortT = -1;
       this.shortPos = -1;
       this.cutFade = false;
+      this.toneCoastT = 0;
       this.curSrcKey = '';
+      this.recPositions = {};
       this._specKind = '';
       this._specEntry = null;
       this._specResolvedKey = '';
@@ -475,32 +525,98 @@
         }
       }
 
+      const lo = this.manLo || MAN.lo;
+      const hi = this.manHi || MAN.hi;
+
+      if (s.man === 'pulsar' && s.manHeld) {
+        this.manTailAmp = 0;
+        if (!this.trill || this.patName !== 'phaser') {
+          this.trill = true;
+          this.enterPat('phaser', silent);
+          const pPh = this.getPatTable().phaser;
+          this.tf = Math.max(pPh.lo, this.f || pPh.lo);
+          this.dir = 1;
+        }
+        this.wasFalling = false;
+        this.manWasHeld = true;
+        this.cutFade = false;
+        return 1;
+      }
+
+      if ((s.man === 'manual' || s.man === 'pa') && s.manHeld) {
+        if (this.trill) {
+          this.trill = false;
+        }
+        const wasPat = this.mode === 'pat';
+        if (wasPat) {
+          const liveHz = this.zcEstHz > 200 ? this.zcEstHz : this.f;
+          this.mf = silent ? lo : Math.min(hi, Math.max(lo, liveHz || lo));
+          this.mode = 'manual';
+        } else if (this.mode === 'idle') {
+          this.mode = 'manual';
+        }
+        if (!this.manWasHeld) {
+          if (this.melodyIsSweep) {
+            const tailFloor = Math.min(315, lo * 0.62);
+            if (!wasPat) {
+              if (this.manTailAmp > 0.01 && this.mf >= tailFloor) {
+                // On rapid re-tap during smooth coast-down tail, immediately sweep UP from current pitch!
+                this.mf = Math.min(hi, Math.max(tailFloor, this.mf));
+                this.manDir = 1;
+              } else if (this.mf < lo || this.manIdleT > MAN.resetPause) {
+                this.mf = lo;
+                this.manDir = 1;
+              } else {
+                this.manDir = 1;
+              }
+            } else {
+              this.manDir = 1;
+            }
+            this.f = Math.min(hi, Math.max(tailFloor, this.mf));
+          } else {
+            if (this.manIdleT > MAN.resetPause && !wasPat) {
+              this.melodyT = 0;
+              const firstHz = (this.melodyNotes && this.melodyNotes[0]) || 600;
+              this.tf = this.f1 = this.f = firstHz;
+            } else if (this.f < 200) {
+              const firstHz = (this.melodyNotes && this.melodyNotes[0]) || 600;
+              this.tf = this.f1 = this.f = firstHz;
+            }
+          }
+        }
+        this.manIdleT = 0;
+        this.manTailAmp = 0.96;
+        this.manWasHeld = true;
+        this.cutFade = false;
+        this.wasFalling = false;
+        this.toneCoastT = s.tone ? 0.24 : 0;
+        return 2;
+      }
+
+      if (s.tone && this.toneCoastT > 0 && (this.sgu === 'hazard' || this.sgu === 'hazard_silver' || this.sgu === 'k13') && (s.man === 'manual' || s.man === 'pa')) {
+        this.manWasHeld = false;
+        this.toneCoastT = Math.max(0, this.toneCoastT - blockDur);
+        this.manTailAmp = Math.max(0.05, this.manTailAmp * Math.exp(-blockDur / 0.14));
+        this.manIdleT = Math.min(99, this.manIdleT + blockDur);
+        return 3;
+      }
+
       if (s.tone) {
+        this.toneCoastT = 0;
         const name = TONE_PAT[s.tone] || 'wail';
-        if (this.mode !== 'pat' || this.patName !== name) {
+        if (this.mode !== 'pat' || this.patName !== name || this.trill) {
           this.enterPat(name, silent || this.mode === 'idle');
         }
         this.trill = false;
         this.wasFalling = false;
-        this.manWasHeld = s.manHeld;
+        this.manTailAmp = 0;
+        this.manWasHeld = false;
         this.cutFade = false;
         return 1;
       }
 
       if (s.man === 'pulsar') {
-        if (s.manHeld) {
-          if (!this.trill || this.patName !== 'phaser') {
-            this.trill = true;
-            this.enterPat('phaser', silent);
-            const pPh = this.getPatTable().phaser;
-            this.tf = Math.max(pPh.lo, this.f || pPh.lo);
-            this.dir = 1;
-          }
-          this.wasFalling = false;
-          this.manWasHeld = true;
-          this.cutFade = false;
-          return 1;
-        }
+        this.manTailAmp = 0;
         if (this.trill) {
           this.trill = false;
           this.mf = 0;
@@ -518,35 +634,10 @@
       }
       if (this.mode === 'idle') this.mode = 'manual';
 
-      if ((s.man === 'manual' || s.man === 'pa') && s.manHeld) {
-        if (!this.manWasHeld) {
-          if (this.melodyIsSweep) {
-            if (this.mf < MAN.lo || this.manIdleT > MAN.resetPause) {
-              this.mf = MAN.lo;
-              this.manDir = 1;
-            }
-            this.f = this.mf;
-          } else {
-            if (this.manIdleT > MAN.resetPause) {
-              this.melodyT = 0;
-              const firstHz = (this.melodyNotes && this.melodyNotes[0]) || 600;
-              this.tf = this.f1 = this.f = firstHz;
-            } else if (this.f < 200) {
-              const firstHz = (this.melodyNotes && this.melodyNotes[0]) || 600;
-              this.tf = this.f1 = this.f = firstHz;
-            }
-          }
-        }
-        this.manIdleT = 0;
-        this.manWasHeld = true;
-        this.cutFade = false;
-        this.wasFalling = false;
-        return 2;
-      }
-
       if (this.trill) {
         this.trill = false;
         this.mf = 0;
+        this.manTailAmp = 0;
         this.wasFalling = false;
         this.mode = 'idle';
         this.manWasHeld = false;
@@ -555,7 +646,13 @@
       }
 
       if (this.manWasHeld) {
-        this.cutFade = true;
+        if ((this.sgu === 'hazard' || this.sgu === 'hazard_silver' || this.sgu === 'k13') && (s.man === 'manual' || s.man === 'pa')) {
+          this.manTailAmp = Math.max(this.manTailAmp, 0.96);
+          this.cutFade = false;
+        } else {
+          this.manTailAmp = 0;
+          this.cutFade = true;
+        }
       }
       this.manWasHeld = false;
       this.manIdleT = Math.min(99, this.manIdleT + blockDur);
@@ -603,7 +700,11 @@
         return;
       }
 
-      // Premier Hazard 7007 & Silver Hazard: genuine recorded Hazard WAVs (wail, yelp, phaser, tone)
+      // Premier Hazard 7007: zero-hiss compression-driver MAN / MELODY / HILO + real recorded WAIL / YELP / PHASER
+      if (this.sgu === 'hazard' && (key === 'manual' || key === 'melody' || key === 'hilo')) {
+        this._specKind = 'hazard_man';
+        return;
+      }
       if (key === 'wail' && this.rec.wail) { this._specKind = 'clip'; this._specEntry = this.rec.wail; this._specXf = 650; return; }
       if (key === 'yelp' && this.rec.yelp) { this._specKind = 'clip'; this._specEntry = this.rec.yelp; this._specXf = 360; return; }
       if (key === 'phaser' && this.rec.phaser) { this._specKind = 'clip'; this._specEntry = this.rec.phaser; this._specXf = 300; return; }
@@ -611,14 +712,14 @@
       this._specKind = 'silver';
     }
 
-    // 100W under-hood SGU horn-bell acoustic cabinet shaping (300Hz HP + warm 3.5kHz LP + driver saturation)
-    applyHornCabinet(raw) {
+    // 100W under-hood SGU horn-bell acoustic cabinet shaping (300Hz HP + warm 3.5kHz LP)
+    applyHornCabinet(raw, cleanMode) {
       // Gentle high-pass to clear muddy sub rumble
       this.cabHpY = this.kCabHp * (this.cabHpY + raw - this.cabHpX);
       this.cabHpX = raw;
-      // Amplifier / horn throat saturation
-      const drive = this.sgu === 'hazard_silver' && this.silverOpts.analog ? 1.56 : 1.24;
-      const sat = Math.tanh(this.cabHpY * drive) * 0.88;
+      // Amplifier / horn throat shaping (clean linear warmth for Hazard MAN/HILO; saturation for analog/silver)
+      const drive = cleanMode ? 0.90 : this.sgu === 'hazard_silver' && this.silverOpts.analog ? 1.56 : 1.24;
+      const sat = cleanMode ? this.cabHpY : Math.tanh(this.cabHpY * drive) * 0.88;
       // 2-pole warm speaker roll-off above 3.5 kHz (zero harsh digital edge)
       this.cabLp1 += (sat - this.cabLp1) * this.kCabLp;
       this.cabLp2 += (this.cabLp1 - this.cabLp2) * this.kCabLp;
@@ -641,7 +742,7 @@
       }
       this.hornWas = !!hornT;
 
-      if (s.tone || hornT || (s.manHeld && s.man !== 'wolf') || !s.power) {
+      if (hornT || (s.manHeld && (s.man === 'manual' || s.man === 'pulsar')) || !s.power) {
         this.wolfPos = -1;
       }
 
@@ -677,6 +778,10 @@
 
       let peak = 0;
 
+      const lo = this.manLo || MAN.lo;
+      const hi = this.manHi || MAN.hi;
+      const manSpd = this.manSpeed || 1.0;
+
       for (let i = 0; i < n; i++) {
         let activeWant = wantKey;
         let melAccent = 1;
@@ -685,17 +790,17 @@
           const p = this.pat;
           if (this.patName === 'melody') {
             if (this.melodyIsSweep) {
-              if (this.mf < MAN.lo || this.mf > MAN.hi) this.mf = MAN.lo;
+              if (this.mf < lo || this.mf > hi) this.mf = lo;
               if (this.manDir > 0) {
-                this.mf *= Math.pow(MAN.hi / MAN.lo, dt / MAN.up);
-                if (this.mf >= MAN.hi) {
-                  this.mf = MAN.hi;
+                this.mf *= Math.pow(hi / lo, (dt * manSpd) / MAN.up);
+                if (this.mf >= hi) {
+                  this.mf = hi;
                   this.manDir = -1;
                 }
               } else {
-                this.mf /= Math.pow(MAN.hi / MAN.lo, dt / MAN.down);
-                if (this.mf <= MAN.lo) {
-                  this.mf = MAN.lo;
+                this.mf /= Math.pow(hi / lo, (dt * manSpd) / MAN.down);
+                if (this.mf <= lo) {
+                  this.mf = lo;
                   this.manDir = 1;
                 }
               }
@@ -746,15 +851,17 @@
         } else if (how === 2) {
           if (this.melodyIsSweep) {
             if (this.manDir > 0) {
-              this.mf *= Math.pow(MAN.hi / MAN.lo, dt / MAN.up);
-              if (this.mf >= MAN.hi) {
-                this.mf = MAN.hi;
+              // Video-matched RC capacitor charge curve: brisk, reactive climbs on quick taps
+              const tauUp = 0.30 / manSpd;
+              this.mf += (hi - this.mf) * (1 - Math.exp(-dt / tauUp));
+              if (this.mf >= hi * 0.992) {
+                this.mf = hi;
                 this.manDir = -1;
               }
             } else {
-              this.mf /= Math.pow(MAN.hi / MAN.lo, dt / MAN.down);
-              if (this.mf <= MAN.lo) {
-                this.mf = MAN.lo;
+              this.mf *= Math.exp((-dt * manSpd) / 0.79);
+              if (this.mf <= lo) {
+                this.mf = lo;
                 this.manDir = 1;
               }
             }
@@ -783,9 +890,38 @@
             this.f += (this.f1 - this.f) * kManSmooth;
           }
         } else if (how === 3) {
-          activeWant = '';
-          if (this.manIdleT > 1.2 && this.mf > MAN.lo) {
-            this.mf = Math.max(MAN.lo, this.mf * Math.exp(-dt / 0.85));
+          const tailFloor = Math.min(315, lo * 0.62);
+          if ((this.sgu === 'hazard' || this.sgu === 'hazard_silver' || this.sgu === 'k13') && this.manTailAmp > 0.004 && (this.f > tailFloor + 2 || this.mf > tailFloor + 2)) {
+            // Video-accurate MAN capacitor coast-down tail (tau=0.79s down to ~315 Hz with smooth bottom taper)
+            activeWant = 'manual';
+            const baseF = this.melodyIsSweep ? (this.mf > 0 ? this.mf : this.f) : this.f;
+            const decayed = baseF * Math.exp(-dt / 0.79);
+            if (this.melodyIsSweep) this.mf = decayed;
+            this.f = decayed;
+            if (s.tone) {
+              this.manTailAmp *= Math.exp(-dt / 0.16);
+              melAccent = Math.max(0.04, this.manTailAmp);
+            } else {
+              if (decayed > lo) {
+                this.manTailAmp = 0.96;
+              } else {
+                const frac = Math.max(0, (decayed - tailFloor) / Math.max(20, lo - tailFloor));
+                this.manTailAmp = 0.96 * Math.pow(frac, 0.75);
+              }
+              if (decayed <= tailFloor + 2 || this.manTailAmp <= 0.005) {
+                this.manTailAmp = 0;
+                this.mf = 0;
+                activeWant = '';
+              } else {
+                melAccent = this.manTailAmp;
+              }
+            }
+          } else {
+            activeWant = '';
+            this.manTailAmp = 0;
+            if (this.manIdleT > 1.2 && this.mf > lo) {
+              this.mf = Math.max(lo, this.mf * Math.exp(-dt / 0.85));
+            }
           }
         } else if (how === 4) {
           const pNorm = Math.min(1, this.shortT / 0.21);
@@ -798,13 +934,18 @@
         let ampRate = this.kAmpOff;
 
         if (activeWant !== this.curSrcKey) {
-          if (this.curSrcKey === '' || this.amp <= 0.0006) {
+          if (this.curSrcKey === '' || this.amp <= 0.012) {
+            if (this.curSrcKey) {
+              this.recPositions[this.curSrcKey] = this.recPos;
+            }
             this.curSrcKey = activeWant;
-            this.recPos = 0;
+            this.recPos = activeWant && this.recPositions[activeWant] ? this.recPositions[activeWant] : 0;
             if (activeWant) {
               targetAmp =
                 how === 4 && !k13ShortMax && this.shortT >= 0.19
                   ? Math.max(0, 1 - (this.shortT - 0.19) / 0.05)
+                  : how === 3
+                  ? melAccent
                   : 1;
               ampRate = this.kAmp;
             }
@@ -816,6 +957,9 @@
           if (how === 4) {
             targetAmp = k13ShortMax ? 1 : this.shortT < 0.19 ? 1 : Math.max(0, 1 - (this.shortT - 0.19) / 0.05);
             ampRate = targetAmp > this.amp ? this.kAmp : this.kAmpCut;
+          } else if (how === 3) {
+            targetAmp = melAccent;
+            ampRate = this.kAmpOff;
           } else {
             targetAmp = 1;
             ampRate = targetAmp > this.amp ? this.kAmp : this.kAmpOff;
@@ -870,6 +1014,11 @@
               }
               this.zcLastSign = sign;
             }
+          } else if (sKind === 'hazard_man' && this.f > 40) {
+            this.ph += this.f * dt;
+            if (this.ph >= 1) this.ph -= Math.floor(this.ph);
+            y = this.applyHornCabinet(readTbl(HAZARD_MAN_WAVE, this.ph), true) * this.amp * (how === 3 ? 1 : melAccent);
+            this.zcEstHz = this.f;
           } else if (sKind === 'tone' && entry && this.f > 40) {
             const pcm = entry.pcm;
             const tLs = entry.ls || 0;
@@ -986,7 +1135,7 @@
         }
 
         if (this.wolfPos >= 0 && this.wolf) {
-          y += this.wolf[this.wolfPos] * this.wolfGain;
+          y = y * 0.18 + this.wolf[this.wolfPos] * this.wolfGain;
           if (++this.wolfPos >= this.wolf.length) this.wolfPos = -1;
         }
 

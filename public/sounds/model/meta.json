@@ -42,11 +42,11 @@
     "loopStart": 0,
     "loopEnd": 1,
     "dur": 1,
-    "fMin": 676,
-    "fMax": 900,
+    "fMin": 680,
+    "fMax": 980,
     "cycle": 1,
     "isHilo": true,
-    "source": "real:tone_cell_driver_two_tone_hilo"
+    "source": "clean:hazard_7007_two_tone_hilo"
   },
   "hazard/wolf": {
     "file": "hazard/wolf.wav",
