@@ -995,19 +995,19 @@ export default function App() {
         className="relative z-10 min-h-dvh mx-auto w-full max-w-5xl px-2.5 sm:px-5 pt-[calc(env(safe-area-inset-top)+8px)] pb-[calc(76px+env(safe-area-inset-bottom))] lg:pb-8"
       >
         {/* Top Bar */}
-        <header className="flex items-center justify-between gap-2 mb-3">
-          <div className="min-w-0 flex items-center gap-2 shrink-0">
-            <h1 className="font-display text-lg sm:text-2xl font-extrabold text-white whitespace-nowrap shrink-0 flex items-baseline gap-1.5">
+        <header className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1.5 mb-3">
+          <div className="order-1 min-w-0 flex items-center gap-2 shrink">
+            <h1 className="font-display text-[17px] sm:text-2xl font-extrabold text-white whitespace-nowrap truncate flex items-baseline gap-1.5">
               <span>{sguSpec.brandBottom}</span>
               <span style={{ color: sguSpec.accentColor }}>{sguSpec.modelCode}</span>
             </h1>
           </div>
 
-          <div className="flex-1 flex justify-center min-w-0 px-1">
+          <div className="order-3 sm:order-2 w-full sm:w-auto sm:flex-1 flex justify-start sm:justify-center min-w-0 sm:px-1">
             <RegionFlags compact flags={enabledFlags} />
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="order-2 sm:order-3 flex items-center gap-1.5 shrink-0">
             <PWAInstallButton />
 
             <button
@@ -1015,7 +1015,7 @@ export default function App() {
               onClick={handleTogglePower}
               aria-label={engineSnap.powered ? 'Выключить питание' : 'Включить питание'}
               aria-pressed={engineSnap.powered}
-              className={`min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+              className={`min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] rounded-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
                 engineSnap.powered
                   ? 'border-amber-400/70 bg-gradient-to-b from-amber-500/25 to-amber-900/35 text-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.28)]'
                   : 'border-white/12 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]'
@@ -1031,7 +1031,7 @@ export default function App() {
                 setSettingsOpen(true);
               }}
               aria-label="Настройки пульта"
-              className="min-w-[44px] min-h-[44px] px-2.5 sm:px-3 rounded-xl border border-white/14 bg-gradient-to-b from-white/[0.08] to-white/[0.03] text-slate-100 hover:border-sky-400/45 flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+              className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] px-2.5 sm:px-3 rounded-xl border border-white/14 bg-gradient-to-b from-white/[0.08] to-white/[0.03] text-slate-100 hover:border-sky-400/45 flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all"
             >
               <SlidersHorizontal className="w-4 h-4 text-sky-300 stroke-[2.2]" aria-hidden="true" />
               <span className="hidden sm:inline text-xs font-bold">Настройки</span>

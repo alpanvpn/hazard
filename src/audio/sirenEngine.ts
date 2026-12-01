@@ -1235,7 +1235,7 @@ export class SirenAudioEngine {
           toneKey: 'k13/tone_cell',
         };
       }
-      return { fMin: 685, fFloor: 700, fMax: 1500, toneKey: 'k13/tone_cell' };
+      return { fMin: 525, fFloor: 525, fMax: 1360, toneKey: 'k13/tone_cell' };
     }
     const toneKey = this.sguSystem === 'hazard_alpan' ? 'alpan/tone_cell' : 'hazard/tone_cell';
     if (customRange) {
@@ -1261,11 +1261,12 @@ export class SirenAudioEngine {
     const harmonics: Array<[number, number]> =
       toneKey === 'k13/tone_cell'
         ? [
-            [1, 0.3836],
-            [2, 0.0147],
-            [3, 0.0630],
-            [4, 0.0053],
-            [5, 0.0107],
+            [1, 0.42],
+            [2, 0.024],
+            [3, 0.068],
+            [4, 0.011],
+            [5, 0.010],
+            [6, 0.006],
           ]
         : toneKey === 'alpan/tone_cell'
         ? [
@@ -1362,9 +1363,9 @@ export class SirenAudioEngine {
       this.manPressMs = now;
     }
 
-    const isAlpan = this.sguSystem === 'hazard_alpan';
-    const attackSec = isAlpan ? 0.004 : this.sguSystem === 'hazard_silver' ? 0.005 : 0.008;
-    const peakGain = isAlpan ? 0.94 : 0.78;
+    const isSharpMan = this.sguSystem === 'hazard_alpan' || this.sguSystem === 'k13';
+    const attackSec = isSharpMan ? 0.0038 : this.sguSystem === 'hazard_silver' ? 0.005 : 0.008;
+    const peakGain = isSharpMan ? 0.94 : 0.78;
 
     if (!this.manOsc || !this.manGain || this.manToneKey !== toneKey) {
       this.stopManVoiceImmediate();
@@ -1447,7 +1448,7 @@ export class SirenAudioEngine {
             this.manFreqHz = aHz * Math.pow(bHz / aHz, frac);
           }
         } else {
-          const tauUp = (this.sguSystem === 'k13' ? 0.26 : 0.30) / speed;
+          const tauUp = (this.sguSystem === 'k13' ? 0.21 : 0.30) / speed;
           if (this.manDir === 1) {
             this.manFreqHz += (fMax - this.manFreqHz) * (1 - Math.exp(-dt / tauUp));
             if (this.manFreqHz >= fMax * 0.992) {
@@ -1462,15 +1463,15 @@ export class SirenAudioEngine {
             }
           }
         }
-        const isAlpan = this.sguSystem === 'hazard_alpan';
-        const peakGain = isAlpan ? 0.94 : 0.78;
-        const attackTau = isAlpan ? 0.004 : this.sguSystem === 'hazard_silver' ? 0.005 : 0.008;
+        const isSharpMan = this.sguSystem === 'hazard_alpan' || this.sguSystem === 'k13';
+        const peakGain = isSharpMan ? 0.94 : 0.78;
+        const attackTau = isSharpMan ? 0.0038 : this.sguSystem === 'hazard_silver' ? 0.005 : 0.008;
         this.manEnvLevel = Math.min(peakGain, this.manEnvLevel + (peakGain - this.manEnvLevel) * Math.min(1, dt / attackTau));
       } else {
         const sinceReleaseSec = this.manReleaseMs > 0 ? Math.max(0, (now - this.manReleaseMs) / 1000) : 99;
         const tailFloor = Math.min(315, fFloor * 0.62);
-        const isAlpan = this.sguSystem === 'hazard_alpan';
-        if (isAlpan || this.manPulsarEngaged) {
+        const isSharpMan = this.sguSystem === 'hazard_alpan' || this.sguSystem === 'k13';
+        if (isSharpMan || this.manPulsarEngaged) {
           this.manEnvLevel *= Math.exp(-dt / 0.0055);
           if (this.manEnvLevel < 0.0002) this.manEnvLevel = 0;
           if (!this.manPulsarEngaged && sinceReleaseSec > 1.2 && this.manFreqHz > fFloor) {
@@ -1507,11 +1508,12 @@ export class SirenAudioEngine {
         const freqLag =
           this.manConfig.presetId !== 'standard' && this.manConfig.transition === 'step' ? 0.006 : 0.004;
         this.manOsc.frequency.setTargetAtTime(freq, t, freqLag);
-        const gainLag = this.sguSystem === 'hazard_alpan' ? 0.0035 : 0.006;
+        const isSharpMan = this.sguSystem === 'hazard_alpan' || this.sguSystem === 'k13';
+        const gainLag = isSharpMan ? 0.0035 : 0.006;
         this.manGain.gain.setTargetAtTime(Math.max(0.0001, this.manEnvLevel), t, gainLag);
 
         const sinceReleaseSec = this.manReleaseMs > 0 ? Math.max(0, (now - this.manReleaseMs) / 1000) : 99;
-        if (!manManualActive && this.manEnvLevel < 0.002 && (this.manPulsarEngaged || this.sguSystem !== 'hazard_alpan' || sinceReleaseSec > 2.8)) {
+        if (!manManualActive && this.manEnvLevel < 0.002 && (this.manPulsarEngaged || !isSharpMan || sinceReleaseSec > 2.8)) {
           this.stopManVoiceImmediate();
           this.updateModelLayers();
         }
@@ -1733,11 +1735,11 @@ export class SirenAudioEngine {
       const now = performance.now();
       let hz = 0;
       if (this.hornHeld) {
-        hz = this.sguSystem === 'k13' ? 925 : this.sguSystem === 'hazard_alpan' ? 690 : 870;
+        hz = this.sguSystem === 'k13' ? 780 : this.sguSystem === 'hazard_alpan' ? 690 : 870;
       } else if (now < this.shortChirpUntil) {
-        const p = Math.min(1, Math.max(0, (now - this.shortChirpStart) / 520));
+        const p = Math.min(1, Math.max(0, (now - this.shortChirpStart) / 550));
         const tri = p < 0.36 ? p / 0.36 : 1 - (p - 0.36) / 0.64;
-        hz = Math.round(610 + tri * 840);
+        hz = Math.round(520 + tri * 600);
       } else if (this.manOsc && this.manEnvLevel > 0.02) {
         hz = Math.round(this.manFreqHz);
       } else if (this.layer2PulsarVoice) {

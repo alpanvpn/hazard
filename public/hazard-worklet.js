@@ -549,17 +549,22 @@
         }
         const wasPat = this.mode === 'pat';
         if (wasPat) {
-          const liveHz = this.zcEstHz > 200 ? this.zcEstHz : this.f;
-          this.mf = silent ? lo : Math.min(hi, Math.max(lo, liveHz || lo));
+          if (this.sgu === 'elina' || this.sgu === 'grach') {
+            this.mf = silent ? lo : Math.min(hi, Math.max(lo, this.f || lo));
+          } else {
+            const liveHz = this.zcEstHz > 200 ? this.zcEstHz : this.f;
+            this.mf = silent ? lo : Math.min(hi, Math.max(lo, liveHz || lo));
+          }
           this.mode = 'manual';
         } else if (this.mode === 'idle') {
           this.mode = 'manual';
         }
         if (!this.manWasHeld) {
           if (this.melodyIsSweep) {
-            const tailFloor = Math.min(315, lo * 0.62);
+            const isClassicPack = this.sgu === 'elina' || this.sgu === 'grach';
+            const tailFloor = isClassicPack ? lo : Math.min(315, lo * 0.62);
             if (!wasPat) {
-              if (this.manTailAmp > 0.01 && this.mf >= tailFloor) {
+              if (!isClassicPack && this.manTailAmp > 0.01 && this.mf >= tailFloor) {
                 // On rapid re-tap during smooth coast-down tail, immediately sweep UP from current pitch!
                 this.mf = Math.min(hi, Math.max(tailFloor, this.mf));
                 this.manDir = 1;
@@ -850,7 +855,21 @@
           this.f += (this.f1 - this.f) * ks;
         } else if (how === 2) {
           if (this.melodyIsSweep) {
-            if (this.manDir > 0) {
+            if (this.sgu === 'elina' || this.sgu === 'grach') {
+              if (this.manDir > 0) {
+                this.mf *= Math.pow(hi / lo, (dt * manSpd) / MAN.up);
+                if (this.mf >= hi) {
+                  this.mf = hi;
+                  this.manDir = -1;
+                }
+              } else {
+                this.mf /= Math.pow(hi / lo, (dt * manSpd) / MAN.down);
+                if (this.mf <= lo) {
+                  this.mf = lo;
+                  this.manDir = 1;
+                }
+              }
+            } else if (this.manDir > 0) {
               // Video-matched RC capacitor charge curve: brisk, reactive climbs on quick taps
               const tauUp = 0.30 / manSpd;
               this.mf += (hi - this.mf) * (1 - Math.exp(-dt / tauUp));
