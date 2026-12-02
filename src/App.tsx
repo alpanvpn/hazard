@@ -293,6 +293,9 @@ export default function App() {
   const [duckingEnabled, setDuckingEnabled] = useState<boolean>(
     () => storage.get('alpan_ducking') === '1'
   );
+  const [hazardManSharp, setHazardManSharp] = useState<boolean>(
+    () => storage.get('alpan_hazard_man_sharp') === '1'
+  );
 
   const [manConfig, setManConfig] = useState<ManPresetConfig>(() => {
     try {
@@ -415,6 +418,7 @@ export default function App() {
     engine.setVolume(volume);
     engine.setSilverAnalog(silverAnalog);
     engine.setSilverPower(silverPower);
+    engine.setHazardManSharp(hazardManSharp);
     engine.setDuckingEnabled(duckingEnabled);
     engine.setK13SelectedMode(k13SelectedMode);
     engineRef.current = engine;
@@ -1905,6 +1909,54 @@ export default function App() {
               >
                 <X className="w-4 h-4" />
               </button>
+            </div>
+
+            {/* 00. Hazard MAN Response Mode (first in settings) */}
+            <div className="space-y-2 border-b border-white/10 pb-4">
+              <div>
+                <h3 className="text-sm font-bold text-white">Характер MAN на Hazard</h3>
+                <p className="text-xs text-[var(--dim)] mt-0.5">
+                  Для Hazard 7007 и Hazard 7007 Silver.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHazardManSharp(false);
+                    storage.set('alpan_hazard_man_sharp', '0');
+                    engineRef.current?.setHazardManSharp(false);
+                    triggerHaptic(8);
+                  }}
+                  aria-pressed={!hazardManSharp}
+                  className={`siren-btn py-2.5 px-3 text-xs leading-tight ${
+                    !hazardManSharp ? 'active' : ''
+                  }`}
+                >
+                  <span className="block font-bold">Плавный</span>
+                  <span className="block text-[11px] font-normal text-white/75 mt-0.5">
+                    Как сейчас (не резко)
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHazardManSharp(true);
+                    storage.set('alpan_hazard_man_sharp', '1');
+                    engineRef.current?.setHazardManSharp(true);
+                    triggerHaptic(8);
+                  }}
+                  aria-pressed={hazardManSharp}
+                  className={`siren-btn py-2.5 px-3 text-xs leading-tight ${
+                    hazardManSharp ? 'active' : ''
+                  }`}
+                >
+                  <span className="block font-bold">Резкий</span>
+                  <span className="block text-[11px] font-normal text-white/75 mt-0.5">
+                    Как было раньше
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* 0. Flags Customization (including Circassia) */}

@@ -280,6 +280,7 @@
       this.manHi = MAN.hi;
       this.manSpeed = 1.0;
       this.manTailAmp = 0;
+      this.hazardManSharp = false;
       this.mf = 0;
       this.manDir = 1;
       this.manIdleT = 99;
@@ -319,6 +320,7 @@
 
       const k = (sec) => 1 - Math.exp(-1 / (sec * sr));
       this.kAmp = k(0.0022);
+      this.kSmoothManOn = k(0.018);
       this.kAmpOff = k(0.009);
       this.kAmpCut = k(0.0042);
       this.kFastSwitch = k(0.0018);
@@ -356,6 +358,8 @@
         if (m.speaker) this.silverOpts.speaker = 'hazard';
         if (typeof m.analog === 'boolean') this.silverOpts.analog = m.analog;
         if (typeof m.powerLevel === 'number') this.silverOpts.powerLevel = m.powerLevel;
+      } else if (m.type === 'hazardManMode') {
+        this.hazardManSharp = Boolean(m.sharp);
       } else if (m.type === 'melodyConfig') {
         if (typeof m.fMin === 'number' && Number.isFinite(m.fMin)) {
           this.manLo = Math.max(300, Math.min(2200, m.fMin));
@@ -590,15 +594,23 @@
           }
         }
         this.manIdleT = 0;
-        this.manTailAmp = 0.96;
+        const isSmoothHazard =
+          (this.sgu === 'hazard' || this.sgu === 'hazard_silver') && !this.hazardManSharp;
+        this.manTailAmp = isSmoothHazard || this.sgu === 'k13' ? 0.96 : 0;
         this.manWasHeld = true;
         this.cutFade = false;
         this.wasFalling = false;
-        this.toneCoastT = s.tone ? 0.24 : 0;
+        this.toneCoastT = s.tone && isSmoothHazard ? 0.24 : 0;
         return 2;
       }
 
-      if (s.tone && this.toneCoastT > 0 && (this.sgu === 'hazard' || this.sgu === 'hazard_silver' || this.sgu === 'k13') && (s.man === 'manual' || s.man === 'pa')) {
+      if (
+        s.tone &&
+        this.toneCoastT > 0 &&
+        (((this.sgu === 'hazard' || this.sgu === 'hazard_silver') && !this.hazardManSharp) ||
+          this.sgu === 'k13') &&
+        (s.man === 'manual' || s.man === 'pa')
+      ) {
         this.manWasHeld = false;
         this.toneCoastT = Math.max(0, this.toneCoastT - blockDur);
         this.manTailAmp = Math.max(0.05, this.manTailAmp * Math.exp(-blockDur / 0.14));
@@ -651,7 +663,10 @@
       }
 
       if (this.manWasHeld) {
-        if ((this.sgu === 'hazard' || this.sgu === 'hazard_silver' || this.sgu === 'k13') && (s.man === 'manual' || s.man === 'pa')) {
+        const hasSmoothTail =
+          ((this.sgu === 'hazard' || this.sgu === 'hazard_silver') && !this.hazardManSharp) ||
+          this.sgu === 'k13';
+        if (hasSmoothTail && (s.man === 'manual' || s.man === 'pa')) {
           this.manTailAmp = Math.max(this.manTailAmp, 0.96);
           this.cutFade = false;
         } else {
@@ -870,10 +885,13 @@
                 }
               }
             } else if (this.manDir > 0) {
-              // Video-matched RC capacitor charge curve: brisk, reactive climbs on quick taps
-              const tauUp = 0.30 / manSpd;
-              this.mf += (hi - this.mf) * (1 - Math.exp(-dt / tauUp));
-              if (this.mf >= hi * 0.992) {
+              // Brisk RC capacitor charge with clean peak turnaround at hi (no asymptotic stall at ~1700 Hz)
+              const isSharpHazard =
+                (this.sgu === 'hazard' || this.sgu === 'hazard_silver') && this.hazardManSharp;
+              const tauUp = (isSharpHazard ? 0.21 : 0.30) / manSpd;
+              const hiTarget = hi + Math.max(40, (hi - lo) * 0.16);
+              this.mf += (hiTarget - this.mf) * (1 - Math.exp(-dt / tauUp));
+              if (this.mf >= hi) {
                 this.mf = hi;
                 this.manDir = -1;
               }
@@ -910,7 +928,10 @@
           }
         } else if (how === 3) {
           const tailFloor = Math.min(315, lo * 0.62);
-          if ((this.sgu === 'hazard' || this.sgu === 'hazard_silver' || this.sgu === 'k13') && this.manTailAmp > 0.004 && (this.f > tailFloor + 2 || this.mf > tailFloor + 2)) {
+          const hasSmoothTail =
+            ((this.sgu === 'hazard' || this.sgu === 'hazard_silver') && !this.hazardManSharp) ||
+            this.sgu === 'k13';
+          if (hasSmoothTail && this.manTailAmp > 0.004 && (this.f > tailFloor + 2 || this.mf > tailFloor + 2)) {
             // Video-accurate MAN capacitor coast-down tail (tau=0.79s down to ~315 Hz with smooth bottom taper)
             activeWant = 'manual';
             const baseF = this.melodyIsSweep ? (this.mf > 0 ? this.mf : this.f) : this.f;
@@ -951,6 +972,12 @@
 
         let targetAmp = 0;
         let ampRate = this.kAmpOff;
+        const smoothManOn =
+          activeWant === 'manual' &&
+          how === 2 &&
+          (this.sgu === 'hazard' || this.sgu === 'hazard_silver') &&
+          !this.hazardManSharp;
+        const manOnRate = smoothManOn ? this.kSmoothManOn : this.kAmp;
 
         if (activeWant !== this.curSrcKey) {
           if (this.curSrcKey === '' || this.amp <= 0.012) {
@@ -966,7 +993,7 @@
                   : how === 3
                   ? melAccent
                   : 1;
-              ampRate = this.kAmp;
+              ampRate = manOnRate;
             }
           } else {
             targetAmp = 0;
@@ -981,7 +1008,7 @@
             ampRate = this.kAmpOff;
           } else {
             targetAmp = 1;
-            ampRate = targetAmp > this.amp ? this.kAmp : this.kAmpOff;
+            ampRate = targetAmp > this.amp ? manOnRate : this.kAmpOff;
           }
         } else {
           targetAmp = 0;

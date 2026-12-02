@@ -3,6 +3,7 @@ import {
   type ManPresetConfig,
   type SguSystemId,
 } from '../types/sgu';
+import hazardWorkletCode from './hazardWorklet.txt?raw';
 
 export type SirenMode =
   | 'standby'
@@ -253,6 +254,7 @@ export class SirenAudioEngine {
   private silverSpeaker: SilverSpeaker = 'hazard';
   private silverAnalog = false;
   private silverPower = 72;
+  private hazardManSharp = false;
   private lastClickAt = 0;
 
   private currentHz = 0;
@@ -715,15 +717,16 @@ export class SirenAudioEngine {
 
   private async createScriptProcessorNode(ctx: AudioContext, inline?: InlineAssets): Promise<AudioNode | null> {
     const win = window as unknown as { HazardSynth?: new (sr: number) => HazardSynthInstance };
+    const code = inline?.workletCode || hazardWorkletCode;
     if (!win.HazardSynth) {
-      if (inline?.workletCode) {
+      if (code) {
         const s = document.createElement('script');
-        s.textContent = inline.workletCode;
+        s.textContent = code;
         document.head.appendChild(s);
       } else {
         await new Promise<void>((res, rej) => {
           const s = document.createElement('script');
-          s.src = 'hazard-worklet.js';
+          s.src = 'hazard-worklet.js?v=20261202d';
           s.onload = () => res();
           s.onerror = () => rej(new Error('Failed to load hazard-worklet.js'));
           document.head.appendChild(s);
@@ -790,6 +793,7 @@ export class SirenAudioEngine {
       analog: this.silverAnalog,
       powerLevel: this.silverPower,
     });
+    this.sendFn({ type: 'hazardManMode', sharp: this.hazardManSharp });
     this.pushManMelodyConfigToWorklet();
     this.pushState();
   }
@@ -806,13 +810,14 @@ export class SirenAudioEngine {
     if (ctx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
       let blobUrl: string | null = null;
       try {
-        if (inline?.workletCode) {
+        const code = inline?.workletCode || hazardWorkletCode;
+        if (code) {
           blobUrl = URL.createObjectURL(
-            new Blob([inline.workletCode], { type: 'application/javascript' })
+            new Blob([code], { type: 'application/javascript' })
           );
           await ctx.audioWorklet.addModule(blobUrl);
         } else {
-          await ctx.audioWorklet.addModule('hazard-worklet.js');
+          await ctx.audioWorklet.addModule('hazard-worklet.js?v=20261202d');
         }
         const wn = new AudioWorkletNode(ctx, 'hazard-synth', {
           numberOfInputs: 0,
@@ -846,6 +851,7 @@ export class SirenAudioEngine {
       analog: this.silverAnalog,
       powerLevel: this.silverPower,
     });
+    this.sendFn?.({ type: 'hazardManMode', sharp: this.hazardManSharp });
     this.pushManMelodyConfigToWorklet();
     this.pushState();
     if (ctx.state !== 'running') {
@@ -1363,8 +1369,11 @@ export class SirenAudioEngine {
       this.manPressMs = now;
     }
 
-    const isSharpMan = this.sguSystem === 'hazard_alpan' || this.sguSystem === 'k13';
-    const attackSec = isSharpMan ? 0.0038 : this.sguSystem === 'hazard_silver' ? 0.005 : 0.008;
+    const isSharpMan =
+      this.sguSystem === 'hazard_alpan' ||
+      this.sguSystem === 'k13' ||
+      (this.sguSystem === 'hazard_silver' && this.hazardManSharp);
+    const attackSec = isSharpMan ? 0.0038 : this.sguSystem === 'hazard_silver' ? 0.018 : 0.008;
     const peakGain = isSharpMan ? 0.94 : 0.78;
 
     if (!this.manOsc || !this.manGain || this.manToneKey !== toneKey) {
@@ -1421,6 +1430,11 @@ export class SirenAudioEngine {
         this.manStyle !== 'wolf' &&
         !(this.isPrimarySirenMode(this.mode) && this.manSiren === 'toggle');
 
+      const isSharpMan =
+        this.sguSystem === 'hazard_alpan' ||
+        this.sguSystem === 'k13' ||
+        (this.sguSystem === 'hazard_silver' && this.hazardManSharp);
+
       if (manManualActive) {
         const speed = Math.max(0.5, Math.min(2.5, this.manConfig.speed || 1));
         if (this.manConfig.presetId !== 'standard' && this.manConfig.steps.length >= 2) {
@@ -1448,10 +1462,11 @@ export class SirenAudioEngine {
             this.manFreqHz = aHz * Math.pow(bHz / aHz, frac);
           }
         } else {
-          const tauUp = (this.sguSystem === 'k13' ? 0.21 : 0.30) / speed;
+          const tauUp = (isSharpMan ? 0.21 : 0.30) / speed;
+          const hiTarget = fMax + Math.max(40, (fMax - fFloor) * 0.16);
           if (this.manDir === 1) {
-            this.manFreqHz += (fMax - this.manFreqHz) * (1 - Math.exp(-dt / tauUp));
-            if (this.manFreqHz >= fMax * 0.992) {
+            this.manFreqHz += (hiTarget - this.manFreqHz) * (1 - Math.exp(-dt / tauUp));
+            if (this.manFreqHz >= fMax) {
               this.manFreqHz = fMax;
               this.manDir = -1;
             }
@@ -1463,14 +1478,12 @@ export class SirenAudioEngine {
             }
           }
         }
-        const isSharpMan = this.sguSystem === 'hazard_alpan' || this.sguSystem === 'k13';
         const peakGain = isSharpMan ? 0.94 : 0.78;
-        const attackTau = isSharpMan ? 0.0038 : this.sguSystem === 'hazard_silver' ? 0.005 : 0.008;
+        const attackTau = isSharpMan ? 0.0038 : this.sguSystem === 'hazard_silver' ? 0.018 : 0.008;
         this.manEnvLevel = Math.min(peakGain, this.manEnvLevel + (peakGain - this.manEnvLevel) * Math.min(1, dt / attackTau));
       } else {
         const sinceReleaseSec = this.manReleaseMs > 0 ? Math.max(0, (now - this.manReleaseMs) / 1000) : 99;
         const tailFloor = Math.min(315, fFloor * 0.62);
-        const isSharpMan = this.sguSystem === 'hazard_alpan' || this.sguSystem === 'k13';
         if (isSharpMan || this.manPulsarEngaged) {
           this.manEnvLevel *= Math.exp(-dt / 0.0055);
           if (this.manEnvLevel < 0.0002) this.manEnvLevel = 0;
@@ -1508,7 +1521,6 @@ export class SirenAudioEngine {
         const freqLag =
           this.manConfig.presetId !== 'standard' && this.manConfig.transition === 'step' ? 0.006 : 0.004;
         this.manOsc.frequency.setTargetAtTime(freq, t, freqLag);
-        const isSharpMan = this.sguSystem === 'hazard_alpan' || this.sguSystem === 'k13';
         const gainLag = isSharpMan ? 0.0035 : 0.006;
         this.manGain.gain.setTargetAtTime(Math.max(0.0001, this.manEnvLevel), t, gainLag);
 
@@ -1872,6 +1884,11 @@ export class SirenAudioEngine {
     this.silverPower = Math.max(0, Math.min(100, powerLevel));
     this.applySilverCharacter();
     this.sendFn?.({ type: 'silverOpts', powerLevel: this.silverPower });
+  }
+
+  public setHazardManSharp(sharp: boolean) {
+    this.hazardManSharp = Boolean(sharp);
+    this.sendFn?.({ type: 'hazardManMode', sharp: this.hazardManSharp });
   }
 
   public async ensureAudioBus(): Promise<{ ctx: AudioContext; destination: AudioNode } | null> {
