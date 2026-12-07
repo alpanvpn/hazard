@@ -5,9 +5,20 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
   return {
     base: './',
+    build: {
+      sourcemap: false,
+      minify: 'esbuild',
+    },
+    esbuild:
+      command === 'build'
+        ? {
+            drop: ['console', 'debugger'],
+            legalComments: 'none',
+          }
+        : undefined,
     plugins: [
       react(),
       tailwindcss(),
@@ -19,21 +30,6 @@ export default defineConfig(() => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
-          'assets/aistudio/image_a1953bb7.png',
-          'assets/aistudio/IMG_0367_54048fff.PNG',
-          'assets/aistudio/IMG_0425_79b6fe0d.PNG',
-          'hazard-worklet.js',
-          'sounds/meta.json',
-          'sounds/*.wav',
-          'sounds/elina/*.wav',
-          'sounds/grach/*.wav',
-          'sounds/k13/*.wav',
-          'sounds/pnevma/*.wav',
-          'sounds/phrases/*.mp3',
-          'sounds/model/meta.json',
-          'sounds/model/hazard/*.wav',
-          'sounds/model/alpan/*.wav',
-          'sounds/model/k13/*.wav',
         ],
         manifest: {
           id: './',
@@ -71,25 +67,30 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
-          globPatterns: ['**/*.{js,css,html,ico,png,PNG,svg,wav,json,mp3,ogg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,PNG,svg,wav,mp3,woff,woff2}'],
           globIgnores: [
             '**/alpan-siren-7007-single.html',
+            '**/sounds/model/k13/**',
+            '**/assets/aistudio/*.mp4',
+            '**/assets/aistudio/*.MP4',
             '**/assets/aistudio/*.mp3',
             '**/assets/aistudio/image_317a6bdd.png',
             '**/assets/aistudio/image_6271bdcc.png',
             '**/assets/aistudio/image_b9873020.png',
             '**/assets/aistudio/image_c476e957.png',
           ],
-          navigateFallbackDenylist: [/\/assets\//, /\/sounds\//, /\.(?:png|PNG|wav|mp3|js|json|svg)$/],
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          navigateFallbackDenylist: [
+            /\/api\//,
+            /\/assets\//,
+            /\/sounds\//,
+            /\.(?:png|PNG|wav|mp3|js|json|svg)$/,
+          ],
+          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         },
         devOptions: {
           enabled: false,
         },
       }),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -115,10 +116,7 @@ export default defineConfig(() => {
       host: '0.0.0.0',
       port: 3000,
       allowedHosts: true as const,
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

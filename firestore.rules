@@ -1,0 +1,166 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShortUserId(id) {
+      return id is string && id.size() == 6 && id.matches('^[A-HJ-NP-Z2-9]{6}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'i8397571@gmail.com'
+      );
+    }
+
+    function isValidProfile(data, profileId) {
+      return data.keys().hasAll(['userId', 'ownerUid', 'paidReferrals', 'vipUnlocked', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'ownerUid', 'referredBy', 'paidReferrals', 'vipUnlocked', 'vipUrl', 'createdAt', 'updatedAt'])
+        && isValidShortUserId(data.userId)
+        && data.userId == profileId
+        && data.ownerUid is string
+        && data.ownerUid.size() >= 1
+        && data.ownerUid.size() <= 128
+        && (!('referredBy' in data) || (data.referredBy is string && data.referredBy.size() <= 13))
+        && (!('vipUrl' in data) || (data.vipUrl is string && data.vipUrl.size() <= 256))
+        && data.paidReferrals is number
+        && data.paidReferrals >= 0
+        && data.paidReferrals <= 10000
+        && data.vipUnlocked is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIssuedCode(data, codeId) {
+      return data.keys().hasAll(['codeId', 'targetUserId', 'codePreview', 'vipUrl', 'status', 'issuedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['codeId', 'targetUserId', 'codePreview', 'vipUrl', 'status', 'issuedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.codeId)
+        && data.codeId == codeId
+        && isValidShortUserId(data.targetUserId)
+        && data.codePreview is string
+        && data.codePreview.size() >= 4
+        && data.codePreview.size() <= 64
+        && data.vipUrl is string
+        && data.vipUrl.size() >= 8
+        && data.vipUrl.size() <= 256
+        && data.status in ['active', 'redeemed', 'revoked']
+        && data.issuedBy is string
+        && data.issuedBy.size() >= 1
+        && data.issuedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['vipSiteUrl', 'botUrl', 'channelUrl', 'adminTelegram', 'updatedAt'])
+        && data.keys().hasOnly(['vipSiteUrl', 'botUrl', 'channelUrl', 'adminTelegram', 'updatedAt'])
+        && data.vipSiteUrl is string
+        && data.vipSiteUrl.size() <= 256
+        && data.botUrl is string
+        && data.botUrl.size() >= 8
+        && data.botUrl.size() <= 256
+        && data.channelUrl is string
+        && data.channelUrl.size() >= 8
+        && data.channelUrl.size() <= 256
+        && data.adminTelegram is string
+        && data.adminTelegram.size() >= 2
+        && data.adminTelegram.size() <= 64
+        && data.updatedAt is timestamp;
+    }
+
+    match /profiles/{profileId} {
+      allow get: if isValidShortUserId(profileId) && (isAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerified()
+        && isValidShortUserId(profileId)
+        && isValidProfile(incoming(), profileId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (
+          incoming().ownerUid == request.auth.uid
+          && incoming().paidReferrals == 0
+          && incoming().vipUnlocked == false
+          && !('vipUrl' in incoming())
+        ));
+      allow update: if isVerified()
+        && isValidShortUserId(profileId)
+        && isValidProfile(incoming(), profileId)
+        && incoming().userId == existing().userId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['referredBy', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidShortUserId(profileId);
+    }
+
+    match /issuedCodes/{codeId} {
+      allow get: if isAdmin() && isValidId(codeId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(codeId)
+        && isValidIssuedCode(incoming(), codeId)
+        && incoming().issuedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(codeId)
+        && isValidIssuedCode(incoming(), codeId)
+        && incoming().codeId == existing().codeId
+        && incoming().targetUserId == existing().targetUserId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'vipUrl', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(codeId);
+    }
+
+    match /appConfig/{docId} {
+      allow get: if isAdmin() && isValidId(docId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(docId)
+        && isValidAppConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(docId)
+        && isValidAppConfig(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['vipSiteUrl', 'botUrl', 'channelUrl', 'adminTelegram', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isAdmin() || (isVerified() && adminUid == request.auth.uid));
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+  }
+}

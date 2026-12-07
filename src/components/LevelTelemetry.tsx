@@ -25,7 +25,7 @@ export const LiveHzReadout: React.FC<{
   return (
     <span
       ref={spanRef}
-      className="mono-nums text-xs sm:text-sm font-semibold text-amber-300/90 shrink-0"
+      className="mono-nums text-xs sm:text-sm font-light text-[var(--acc)] shrink-0"
     />
   );
 });
@@ -51,13 +51,9 @@ export const LiveLedBar: React.FC<TelemetrySubscriberProps> = React.memo(
         const lit = i < activeLeds;
         el.style.backgroundColor = !lit
           ? 'rgba(255,255,255,0.10)'
-          : i >= 14
-          ? '#f43f5e'
-          : i >= 11
-          ? '#f59e0b'
-          : i >= 8
-          ? '#38bdf8'
-          : '#34d399';
+          : i >= 12
+          ? '#d8ceff'
+          : 'rgba(255,255,255,0.58)';
       }
     };
 

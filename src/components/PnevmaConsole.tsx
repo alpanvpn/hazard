@@ -1,21 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Lightbulb } from 'lucide-react';
-import { PnevmaAudioController, type PnevmaSoundId } from '../audio/pnevmaAudio';
+import React, { useRef } from 'react';
+import type { PnevmaSoundId } from '../audio/pnevmaAudio';
 import type { SirenAudioEngine } from '../audio/sirenEngine';
-
-interface PnevmaConsoleProps {
-  getEngine: () => SirenAudioEngine | null;
-  onHaptic: (pattern?: number | number[]) => void;
-}
-
-type CornerKey = 'fl' | 'fr' | 'rl' | 'rr';
-
-interface CornerLevels {
-  fl: number;
-  fr: number;
-  rl: number;
-  rr: number;
-}
+import {
+  type CornerKey,
+  type PnevmaVehicleController,
+  usePnevmaVehicle,
+} from '../hooks/usePnevmaVehicle';
+import { CamryStage } from './CamryStage';
+import { SguWatermarkOverlay } from './RegionFlags';
 
 type PnevmaButtonId =
   | 'all_up'
@@ -44,7 +36,6 @@ interface ButtonSpec {
   rate: number;
   gain?: number;
   corners: Partial<Record<CornerKey, number>>;
-  /** Rectangles in full 1024x1536 PNG percentage space */
   left: string;
   top: string;
   width: string;
@@ -54,7 +45,6 @@ interface ButtonSpec {
 }
 
 const BUTTON_SPECS: ButtonSpec[] = [
-  // Left vertical stack
   {
     id: 'all_up',
     label: 'Поднять весь кузов',
@@ -127,8 +117,6 @@ const BUTTON_SPECS: ButtonSpec[] = [
     height: '7.3%',
     radiusClass: 'rounded-t-[10px] rounded-b-[16px]',
   },
-
-  // Top Oval: Front Axle (Перед)
   {
     id: 'front_up',
     label: 'Поднять весь перед',
@@ -219,8 +207,6 @@ const BUTTON_SPECS: ButtonSpec[] = [
     radiusClass: 'rounded-b-[999px] rounded-t-[10px]',
     isMomentaryHold: true,
   },
-
-  // Bottom Oval: Rear Axle (Зад)
   {
     id: 'rear_up',
     label: 'Поднять весь зад',
@@ -316,62 +302,20 @@ const BUTTON_SPECS: ButtonSpec[] = [
 const OPPOSITE_UP = ['all_up', 'front_up', 'rear_up', 'fl_up', 'fr_up', 'rl_up', 'rr_up'];
 const OPPOSITE_DOWN = ['all_down', 'front_down', 'rear_down', 'fl_down', 'fr_down', 'rl_down', 'rr_down'];
 
-export const PnevmaConsole: React.FC<PnevmaConsoleProps> = ({ getEngine, onHaptic }) => {
-  const audioRef = useRef<PnevmaAudioController | null>(null);
-  if (!audioRef.current) {
-    audioRef.current = new PnevmaAudioController();
-  }
+interface PnevmaPanelProps {
+  ctrl: PnevmaVehicleController;
+  onHaptic: (pattern?: number | number[]) => void;
+  compact?: boolean;
+  cockpit?: boolean;
+}
 
-  const [pressedId, setPressedId] = useState<PnevmaButtonId | null>(null);
-  const [statusLabel, setStatusLabel] = useState<string>('ГОТОВО · НАЖМИ КНОПКУ');
-  const [backlightOn, setBacklightOn] = useState<boolean>(true);
-  const [levels, setLevels] = useState<CornerLevels>({ fl: 68, fr: 68, rl: 68, rr: 68 });
+export const PnevmaPanel: React.FC<PnevmaPanelProps> = ({
+  ctrl,
+  onHaptic,
+  compact = false,
+  cockpit = false,
+}) => {
   const pointerOwnerRef = useRef<Map<number, PnevmaButtonId>>(new Map());
-  const animTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    void audioRef.current?.prefetch();
-    return () => {
-      audioRef.current?.stopAll();
-      if (animTimerRef.current !== null) {
-        window.clearInterval(animTimerRef.current);
-      }
-    };
-  }, []);
-
-  const animateCornersToward = (targets: Partial<Record<CornerKey, number>>, stepMs = 45) => {
-    if (animTimerRef.current !== null) {
-      window.clearInterval(animTimerRef.current);
-      animTimerRef.current = null;
-    }
-    const keys = Object.keys(targets) as CornerKey[];
-    if (keys.length === 0) return;
-
-    animTimerRef.current = window.setInterval(() => {
-      setLevels((prev) => {
-        let changed = false;
-        const next = { ...prev };
-        for (const k of keys) {
-          const target = targets[k]!;
-          const diff = target - prev[k];
-          if (Math.abs(diff) <= 3.5) {
-            if (next[k] !== target) {
-              next[k] = target;
-              changed = true;
-            }
-          } else {
-            next[k] = Math.round(prev[k] + Math.sign(diff) * 3.8);
-            changed = true;
-          }
-        }
-        if (!changed && animTimerRef.current !== null) {
-          window.clearInterval(animTimerRef.current);
-          animTimerRef.current = null;
-        }
-        return next;
-      });
-    }, stepMs);
-  };
 
   const handlePress = (spec: ButtonSpec, e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -379,17 +323,18 @@ export const PnevmaConsole: React.FC<PnevmaConsoleProps> = ({ getEngine, onHapti
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Unsupported on older touch targets
+      // Unsupported
     }
 
-    setPressedId(spec.id);
+    ctrl.setPressedId(spec.id);
     onHaptic(spec.id === 'all_down' || spec.id === 'preset_park' ? [14, 24] : 11);
 
     if (spec.id === 'bulb') {
-      const nextLight = !backlightOn;
-      setBacklightOn(nextLight);
-      setStatusLabel(nextLight ? 'ПОДСВЕТКА И ФАРЫ: ВКЛ' : 'ПОДСВЕТКА: ВЫКЛ');
-      void audioRef.current?.triggerSound(spec.id, 'valve_click', getEngine(), {
+      const nextLight = !ctrl.backlightOn;
+      ctrl.setBacklightOn(nextLight);
+      ctrl.handleToggleHeadlights();
+      ctrl.setStatusLabel(nextLight ? 'ПОДСВЕТКА И ФАРЫ: ВКЛ' : 'ПОДСВЕТКА И ФАРЫ: ВЫКЛ');
+      ctrl.triggerSound(spec.id, 'valve_click', {
         playbackRate: nextLight ? 1.06 : 0.92,
         gain: 0.95,
       });
@@ -399,9 +344,8 @@ export const PnevmaConsole: React.FC<PnevmaConsoleProps> = ({ getEngine, onHapti
     let chosenSound: PnevmaSoundId = spec.sound;
     let chosenRate = spec.rate;
 
-    // Smart direction for "Ездовой уровень (70%)" button
     if (spec.id === 'preset_ride') {
-      const avg = (levels.fl + levels.fr + levels.rl + levels.rr) / 4;
+      const avg = (ctrl.levels.fl + ctrl.levels.fr + ctrl.levels.rl + ctrl.levels.rr) / 4;
       if (avg > 74) {
         chosenSound = 'drop_front';
         chosenRate = 1.02;
@@ -411,11 +355,19 @@ export const PnevmaConsole: React.FC<PnevmaConsoleProps> = ({ getEngine, onHapti
       }
     }
 
-    setStatusLabel(spec.actionText);
-    animateCornersToward(spec.corners);
+    ctrl.setStatusLabel(spec.actionText);
+    ctrl.animateCornersToward(spec.corners);
 
     const isDown = chosenSound.startsWith('drop_') || chosenSound === 'preset_park';
-    void audioRef.current?.triggerSound(spec.id, chosenSound, getEngine(), {
+    if (isDown) {
+      const hasFront =
+        spec.corners.fl !== undefined || spec.corners.fr !== undefined || spec.id === 'preset_ride';
+      const hasRear =
+        spec.corners.rl !== undefined || spec.corners.rr !== undefined || spec.id === 'preset_ride';
+      ctrl.triggerMist(hasFront, hasRear);
+    }
+
+    ctrl.triggerSound(spec.id, chosenSound, {
       playbackRate: chosenRate,
       gain: spec.gain ?? 1.1,
       stopOppositeKeys: isDown ? OPPOSITE_UP : OPPOSITE_DOWN,
@@ -426,7 +378,7 @@ export const PnevmaConsole: React.FC<PnevmaConsoleProps> = ({ getEngine, onHapti
     const owned = pointerOwnerRef.current.get(e.pointerId);
     if (owned !== spec.id && owned !== undefined) return;
     pointerOwnerRef.current.delete(e.pointerId);
-    setPressedId((prev) => (prev === spec.id ? null : prev));
+    ctrl.setPressedId((prev) => (prev === spec.id ? null : prev));
 
     try {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -437,52 +389,55 @@ export const PnevmaConsole: React.FC<PnevmaConsoleProps> = ({ getEngine, onHapti
     }
 
     if (spec.isMomentaryHold) {
-      if (animTimerRef.current !== null) {
-        window.clearInterval(animTimerRef.current);
-        animTimerRef.current = null;
-      }
-      audioRef.current?.releaseButton(spec.id, getEngine(), true);
+      ctrl.releaseHoldSound(spec.id);
     }
   };
 
-  const avgPsi = Math.round(22 + ((levels.fl + levels.fr + levels.rl + levels.rr) / 4) * 1.18);
-
   return (
-    <div className="space-y-3">
+    <div className={cockpit ? 'h-full flex flex-col gap-3' : 'space-y-3'}>
       {/* Compact Live Air Suspension Telemetry Strip */}
-      <div className="rounded-2xl border border-white/10 bg-black/45 px-3 py-2.5 flex items-center justify-between gap-2">
+      <div
+        className={`instrument-lcd ${
+          compact ? 'px-2.5 py-2' : 'px-4 py-3'
+        } flex items-center justify-between gap-2 shrink-0`}
+      >
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <span
-              className={`w-2 h-2 rounded-full transition-colors ${
-                pressedId
-                  ? 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.95)]'
-                  : backlightOn
-                    ? 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.75)]'
-                    : 'bg-slate-600'
+              className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
+                ctrl.pressedId || ctrl.backlightOn ? 'bg-[var(--acc)]' : 'bg-white/25'
               }`}
+              aria-hidden="true"
             />
-            <span className="text-[11px] font-extrabold tracking-wide text-white truncate">
-              {statusLabel}
+            <span
+              className={`${
+                compact ? 'text-[9.5px]' : 'text-[11px]'
+              } uppercase tracking-[0.1em] font-medium text-white truncate`}
+            >
+              {ctrl.statusLabel}
             </span>
           </div>
-          <div className="mt-1.5 grid grid-cols-4 gap-1.5 max-w-[235px]">
+          <div className={`mt-1.5 grid grid-cols-4 ${compact ? 'gap-1' : 'gap-2 max-w-[250px]'}`}>
             {(
               [
-                ['ПЛ', levels.fl],
-                ['ПП', levels.fr],
-                ['ЗЛ', levels.rl],
-                ['ЗП', levels.rr],
+                ['ПЛ', ctrl.levels.fl],
+                ['ПП', ctrl.levels.fr],
+                ['ЗЛ', ctrl.levels.rl],
+                ['ЗП', ctrl.levels.rr],
               ] as const
             ).map(([tag, val]) => (
-              <div key={tag} className="rounded-md bg-white/5 px-1.5 py-0.5">
-                <div className="flex items-center justify-between text-[9px] font-bold text-slate-400">
+              <div key={tag} className="space-y-0.5">
+                <div
+                  className={`flex items-center justify-between ${
+                    compact ? 'text-[8.5px]' : 'text-[10px]'
+                  } text-[var(--dim)]`}
+                >
                   <span>{tag}</span>
                   <span className="mono-nums text-white">{val}%</span>
                 </div>
-                <div className="h-1 mt-0.5 rounded-full bg-black/70 overflow-hidden">
+                <div className="h-[3px] rounded-full bg-white/10 overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-100"
+                    className="h-full rounded-full bg-[var(--acc)] transition-all duration-100"
                     style={{ width: `${val}%` }}
                   />
                 </div>
@@ -492,105 +447,107 @@ export const PnevmaConsole: React.FC<PnevmaConsoleProps> = ({ getEngine, onHapti
         </div>
 
         <div className="flex flex-col items-end shrink-0">
-          <span className="mono-nums text-sm font-extrabold text-amber-300">{avgPsi} PSI</span>
           <span
-            className={`mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold ${
-              backlightOn ? 'text-rose-300' : 'text-slate-500'
-            }`}
+            className={`font-display mono-nums ${
+              compact ? 'text-sm' : 'text-xl'
+            } font-light text-white`}
           >
-            <Lightbulb className="w-3 h-3" aria-hidden="true" />
-            <span>{backlightOn ? 'ФАРЫ ВКЛ' : 'ВЫКЛ'}</span>
+            {ctrl.avgPsi} PSI
+          </span>
+          <span className={`${compact ? 'text-[9px]' : 'text-[11px]'} text-[var(--acc)]`}>
+            {ctrl.headlightsOn ? 'Фары вкл' : 'Фары выкл'}
           </span>
         </div>
       </div>
 
-      {/* Cropped & Properly Scaled Remote Housing Frame (zero transparent margin waste) */}
-      <div className="relative flex justify-center py-1">
+      {/* Original 17-Button Physical Remote Housing (IMG_0425_79b6fe0d.PNG) */}
+      <div
+        className={`panel-surface ${
+          compact ? 'p-2' : 'p-4'
+        } flex items-center justify-center ${cockpit ? 'flex-1' : ''}`}
+      >
         <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute inset-x-10 top-6 bottom-6 rounded-full blur-2xl transition-opacity duration-300 ${
-            pressedId
-              ? 'bg-rose-600/25 opacity-100'
-              : backlightOn
-                ? 'bg-rose-500/12 opacity-90'
-                : 'bg-sky-500/8 opacity-50'
-          }`}
-        />
-
-        {/* Exact aspect [544 / 1156] crops the 1024x1536 PNG tightly to the remote body */}
-        <div className="relative w-full max-w-[266px] sm:max-w-[288px] aspect-[544/1156] overflow-hidden select-none">
-          <div
-            className="absolute"
-            style={{
-              left: '-44.1176%',
-              top: '-16.0900%',
-              width: '188.2353%',
-              height: '132.8720%',
-            }}
-          >
-            <img
-              src="assets/aistudio/IMG_0425_79b6fe0d.PNG"
-              alt="Пульт управления пневмоподвеской"
-              draggable={false}
-              className={`w-full h-full object-fill select-none pointer-events-none transition-all duration-200 ${
-                backlightOn
-                  ? 'brightness-105 contrast-105 drop-shadow-[0_14px_24px_rgba(0,0,0,0.85)]'
-                  : 'brightness-90 saturate-75 drop-shadow-[0_10px_18px_rgba(0,0,0,0.75)]'
-              }`}
-            />
-
-            {/* All 17 Interactive Buttons Aligned Pixel-to-Pixel */}
-            {BUTTON_SPECS.map((spec) => {
-              const isActive = pressedId === spec.id;
-              const isBulbActive = spec.id === 'bulb' && backlightOn;
-              return (
-                <button
-                  key={spec.id}
-                  type="button"
-                  aria-label={spec.label}
-                  aria-pressed={spec.id === 'bulb' ? backlightOn : isActive}
-                  onPointerDown={(e) => handlePress(spec, e)}
-                  onPointerUp={(e) => handleRelease(spec, e)}
-                  onPointerCancel={(e) => handleRelease(spec, e)}
-                  onContextMenu={(e) => e.preventDefault()}
-                  style={{
-                    left: spec.left,
-                    top: spec.top,
-                    width: spec.width,
-                    height: spec.height,
-                  }}
-                  className={`absolute touch-manipulation cursor-pointer transition-all duration-75 outline-none focus-visible:ring-2 focus-visible:ring-rose-400/80 ${spec.radiusClass} ${
-                    isActive
-                      ? 'bg-rose-500/28 scale-[0.95] shadow-[inset_0_2px_10px_rgba(0,0,0,0.75),0_0_16px_rgba(244,63,94,0.55)] ring-1 ring-rose-400/70'
-                      : isBulbActive
-                        ? 'bg-rose-500/10 shadow-[0_0_12px_rgba(244,63,94,0.28)] hover:bg-white/5'
-                        : 'bg-transparent hover:bg-white/[0.04]'
-                  }`}
-                />
-              );
-            })}
-
-            {/* Clickable Telegram Branding Strip at Bottom of Remote */}
-            <a
-              href="https://t.me/alpanhazard"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Telegram @alpanhazard"
+          className={`relative w-full ${
+            compact
+              ? 'max-w-[168px] pb-6'
+              : cockpit
+                ? 'max-w-[238px] pb-8'
+                : 'max-w-[300px] sm:max-w-[320px] pb-9'
+          } select-none`}
+        >
+          <div className="relative w-full aspect-[544/1156] overflow-hidden">
+            <div
+              className="absolute"
               style={{
-                left: '30.0%',
-                top: '78.2%',
-                width: '41.0%',
-                height: '6.2%',
+                left: '-44.1176%',
+                top: '-16.0900%',
+                width: '188.2353%',
+                height: '132.8720%',
               }}
-              className="absolute rounded-lg hover:bg-rose-500/10 active:bg-rose-500/20 transition-colors"
-            />
+            >
+              <img
+                src="assets/aistudio/IMG_0425_79b6fe0d.PNG"
+                alt="Пульт управления пневмоподвеской"
+                draggable={false}
+                className={`w-full h-full object-fill select-none pointer-events-none transition-all duration-200 ${
+                  ctrl.backlightOn
+                    ? 'brightness-105 contrast-105 drop-shadow-[0_14px_24px_rgba(0,0,0,0.85)]'
+                    : 'brightness-90 saturate-75 drop-shadow-[0_10px_18px_rgba(0,0,0,0.75)]'
+                }`}
+              />
+
+              {BUTTON_SPECS.map((spec) => {
+                const isActive = ctrl.pressedId === spec.id;
+                const isBulbActive = spec.id === 'bulb' && ctrl.backlightOn;
+                return (
+                  <button
+                    key={spec.id}
+                    type="button"
+                    aria-label={spec.label}
+                    aria-pressed={spec.id === 'bulb' ? ctrl.backlightOn : isActive}
+                    onPointerDown={(e) => handlePress(spec, e)}
+                    onPointerUp={(e) => handleRelease(spec, e)}
+                    onPointerCancel={(e) => handleRelease(spec, e)}
+                    onContextMenu={(e) => e.preventDefault()}
+                    style={{
+                      left: spec.left,
+                      top: spec.top,
+                      width: spec.width,
+                      height: spec.height,
+                    }}
+                    className={`absolute touch-manipulation cursor-pointer transition-all duration-75 outline-none focus-visible:ring-2 focus-visible:ring-rose-400/80 ${spec.radiusClass} ${
+                      isActive
+                        ? 'bg-rose-500/28 scale-[0.95] shadow-[inset_0_2px_10px_rgba(0,0,0,0.75),0_0_16px_rgba(244,63,94,0.55)] ring-1 ring-rose-400/70'
+                        : isBulbActive
+                          ? 'bg-rose-500/10 shadow-[0_0_12px_rgba(244,63,94,0.28)] hover:bg-white/5'
+                          : 'bg-transparent hover:bg-white/[0.04]'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="absolute inset-x-1 bottom-0 z-20 flex justify-center">
+            <SguWatermarkOverlay compact />
           </div>
         </div>
       </div>
+    </div>
+  );
+};
 
-      <p className="text-[11px] text-center text-[var(--dim)] leading-snug">
-        Нажимай или удерживай любую кнопку на пульте — спуск, подъём осей и каждого колеса.
-      </p>
+interface PnevmaConsoleProps {
+  getEngine: () => SirenAudioEngine | null;
+  onHaptic: (pattern?: number | number[]) => void;
+}
+
+export const PnevmaConsole: React.FC<PnevmaConsoleProps> = ({ getEngine, onHaptic }) => {
+  const ctrl = usePnevmaVehicle({ getEngine, onHaptic });
+  return (
+    <div className="space-y-4">
+      <CamryStage ctrl={ctrl} />
+      <PnevmaPanel ctrl={ctrl} onHaptic={onHaptic} />
     </div>
   );
 };

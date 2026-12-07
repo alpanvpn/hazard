@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, RotateCcw, Sliders, X } from 'lucide-react';
+import { RotateCcw, X } from 'lucide-react';
 import {
   DEFAULT_MAN_CONFIG,
   MAN_PRESETS,
@@ -12,22 +12,25 @@ interface ManSettingsPanelProps {
   manConfig: ManPresetConfig;
   manSiren: 'hold' | 'toggle';
   manStyle: 'siren' | 'wolf';
+  manResponse: 'sharp' | 'smooth';
   sguSystem?: SguSystemId;
   onChangeConfig: (next: ManPresetConfig) => void;
   onChangeManSiren: (next: 'hold' | 'toggle') => void;
   onChangeManStyle: (next: 'siren' | 'wolf') => void;
+  onChangeManResponse: (next: 'sharp' | 'smooth') => void;
 }
 
-const QUICK_HZ_CHIPS = [480, 600, 800, 1000, 1200, 1500, 1785];
+const QUICK_HZ_CHIPS = [540, 680, 880, 1120, 1420, 1760];
 
 export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
   manConfig,
   manSiren,
   manStyle,
-  sguSystem,
+  manResponse,
   onChangeConfig,
   onChangeManSiren,
   onChangeManStyle,
+  onChangeManResponse,
 }) => {
   const [stepDraft, setStepDraft] = useState('1000');
 
@@ -121,33 +124,28 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
   };
 
   return (
-    <div className="rounded-2xl border border-white/12 bg-gradient-to-b from-white/[0.04] to-black/45 p-3.5 space-y-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+    <div className="pt-4 border-t border-white/10 space-y-5">
       {/* Header + Reset */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
-          <span className="w-6 h-6 rounded-lg bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
-            <Sliders className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-          </span>
-          <span>Настройки MAN и герцовки</span>
-        </span>
+        <h3 className="text-base font-medium text-white m-0">Настройки MAN и герцовки</h3>
         {!isStandard || hasCustomRange ? (
           <button
             type="button"
             onClick={() => handleSelectPreset(DEFAULT_MAN_CONFIG)}
-            className="text-[11px] font-bold text-sky-300 hover:text-sky-200 flex items-center gap-1 cursor-pointer"
+            className="text-xs text-[var(--acc)] hover:underline flex items-center gap-1 cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" aria-hidden="true" />
             <span>Сброс</span>
           </button>
         ) : (
-          <span className="text-[10.5px] font-semibold text-emerald-400">
-            {sguSystem === 'hazard_alpan' ? 'Стандарт · >350 мс → PULSAR' : 'Стандарт · ручной тон'}
+          <span className="text-[11px] text-[var(--muted)]">
+            400–1550 Гц
           </span>
         )}
       </div>
 
       {/* Presets Grid */}
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="grid grid-cols-2 gap-2">
         {MAN_PRESETS.map((preset) => {
           const active = manConfig.presetId === preset.id;
           return (
@@ -156,14 +154,14 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
               type="button"
               onClick={() => handleSelectPreset(preset.config)}
               aria-pressed={active}
-              className={`siren-btn min-h-[44px] px-2.5 py-1.5 text-left flex flex-col justify-center ${
+              className={`siren-btn min-h-[46px] px-3 py-2 text-left flex flex-col justify-center ${
                 active ? 'active' : ''
               }`}
             >
-              <span className="text-[11.5px] font-bold leading-tight truncate w-full">
+              <span className="text-xs font-medium leading-tight truncate w-full">
                 {preset.label}
               </span>
-              <span className="text-[10px] font-medium opacity-75 leading-tight truncate w-full mt-0.5">
+              <span className="text-[11px] font-normal text-[var(--dim)] leading-tight truncate w-full mt-0.5">
                 {preset.hint}
               </span>
             </button>
@@ -174,30 +172,30 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
           type="button"
           onClick={handleEnableCustom}
           aria-pressed={manConfig.presetId === 'custom'}
-          className={`siren-btn min-h-[44px] px-2.5 py-1.5 text-left col-span-2 flex items-center justify-between ${
+          className={`siren-btn min-h-[46px] px-3 py-2 text-left col-span-2 flex items-center justify-between ${
             manConfig.presetId === 'custom' ? 'active' : ''
           }`}
         >
           <div className="min-w-0">
-            <span className="text-[11.5px] font-bold block leading-tight">
+            <span className="text-xs font-medium block leading-tight">
               Свой пресет (шаги перелива)
             </span>
-            <span className="text-[10px] font-medium opacity-75 block leading-tight mt-0.5 truncate">
+            <span className="text-[11px] font-normal text-[var(--dim)] block leading-tight mt-0.5 truncate">
               {manConfig.steps.join(' → ')} Гц
             </span>
           </div>
-          <span className="text-[11px] font-bold text-amber-300 shrink-0 ml-2">
+          <span className="text-xs text-[var(--acc)] shrink-0 ml-2">
             Шаги
           </span>
         </button>
       </div>
 
-      {/* Speed & Frequency (Hz) Sliders — ALWAYS visible in all modes including Стандарт */}
-      <div className="rounded-xl border border-white/10 bg-black/45 p-3 space-y-3">
-        <div>
-          <div className="flex items-center justify-between text-[11.5px] mb-1">
-            <span className="text-[var(--dim)] font-semibold">Скорость перелива MAN</span>
-            <span className="mono-nums font-bold text-amber-300">
+      {/* Speed & Frequency (Hz) Sliders */}
+      <div className="space-y-4 pt-1">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-[var(--dim)]">Скорость перелива MAN</span>
+            <span className="mono-nums font-medium text-[var(--acc)]">
               {manConfig.speed.toFixed(2)}×
             </span>
           </div>
@@ -213,12 +211,12 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
           />
         </div>
 
-        {/* Min / Max Hz Sliders (always accessible) */}
-        <div className="grid grid-cols-2 gap-3 border-t border-white/10 pt-2.5">
-          <div>
-            <div className="flex items-center justify-between text-[11px] mb-1">
-              <span className="text-[var(--dim)] font-medium">Низ (Гц)</span>
-              <span className="mono-nums font-bold text-sky-300">{manConfig.fMin}</span>
+        {/* Min / Max Hz Sliders */}
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--dim)]">Низ (Гц)</span>
+              <span className="mono-nums font-medium text-white">{manConfig.fMin}</span>
             </div>
             <input
               type="range"
@@ -231,10 +229,10 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
               className="w-full"
             />
           </div>
-          <div>
-            <div className="flex items-center justify-between text-[11px] mb-1">
-              <span className="text-[var(--dim)] font-medium">Верх (Гц)</span>
-              <span className="mono-nums font-bold text-rose-300">{manConfig.fMax}</span>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--dim)]">Верх (Гц)</span>
+              <span className="mono-nums font-medium text-white">{manConfig.fMax}</span>
             </div>
             <input
               type="range"
@@ -249,15 +247,15 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
           </div>
         </div>
 
-        {/* Step Sequence Editor (for non-standard step presets) */}
+        {/* Step Sequence Editor */}
         {showStepsEditor && (
-          <div className="space-y-2.5 border-t border-white/10 pt-2.5">
-            <div className="grid grid-cols-2 gap-1.5">
+          <div className="space-y-3 pt-3 border-t border-white/10">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => handleTransitionChange('glide')}
                 aria-pressed={manConfig.transition === 'glide'}
-                className={`siren-btn min-h-[38px] py-1.5 px-2 text-[11px] ${
+                className={`siren-btn min-h-[38px] py-1.5 px-3 text-xs ${
                   manConfig.transition === 'glide' ? 'active' : ''
                 }`}
               >
@@ -267,7 +265,7 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
                 type="button"
                 onClick={() => handleTransitionChange('step')}
                 aria-pressed={manConfig.transition === 'step'}
-                className={`siren-btn min-h-[38px] py-1.5 px-2 text-[11px] ${
+                className={`siren-btn min-h-[38px] py-1.5 px-3 text-xs ${
                   manConfig.transition === 'step' ? 'active' : ''
                 }`}
               >
@@ -275,19 +273,19 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
               </button>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[10.5px]">
-                <span className="text-[var(--dim)] font-semibold">
-                  Шаги частоты (при удержании MAN):
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[var(--dim)]">
+                  Шаги частоты при удержании MAN
                 </span>
-                <span className="mono-nums text-white/75">{manConfig.steps.length}/8</span>
+                <span className="mono-nums text-[var(--muted)]">{manConfig.steps.length}/8</span>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
                 {manConfig.steps.map((hz, idx) => (
                   <span
                     key={`${idx}-${hz}`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-black/55 px-2 py-1 text-[11px] mono-nums font-bold text-white"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1 text-xs mono-nums text-white"
                   >
                     <span>{hz}</span>
                     {manConfig.steps.length > 2 && (
@@ -295,7 +293,7 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
                         type="button"
                         onClick={() => handleRemoveStep(idx)}
                         aria-label={`Удалить шаг ${hz} Гц`}
-                        className="text-white/55 hover:text-rose-400 cursor-pointer"
+                        className="text-white/55 hover:text-white cursor-pointer"
                       >
                         <X className="w-3 h-3" aria-hidden="true" />
                       </button>
@@ -305,21 +303,21 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
               </div>
 
               {manConfig.steps.length < 8 && (
-                <div className="space-y-1.5 pt-0.5">
-                  <div className="flex flex-wrap gap-1">
+                <div className="space-y-2 pt-1">
+                  <div className="flex flex-wrap gap-1.5">
                     {QUICK_HZ_CHIPS.map((hz) => (
                       <button
                         key={hz}
                         type="button"
                         onClick={() => handleAddStep(hz)}
-                        className="px-2 py-1 rounded-md border border-white/12 bg-white/5 hover:bg-white/12 text-[10.5px] mono-nums font-bold text-white/85 cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg border border-white/12 bg-white/[0.03] hover:bg-white/[0.08] text-[11px] mono-nums text-[var(--dim)] hover:text-white cursor-pointer"
                       >
                         +{hz}
                       </button>
                     ))}
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     <input
                       type="number"
                       min={300}
@@ -328,15 +326,14 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
                       value={stepDraft}
                       onChange={(e) => setStepDraft(e.target.value)}
                       aria-label="Частота нового шага Гц"
-                      className="mono-nums w-24 rounded-lg border border-white/20 bg-black/50 px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-amber-400"
+                      className="glass-input mono-nums !w-24 !min-h-[38px] !py-1.5 text-xs"
                     />
                     <button
                       type="button"
                       onClick={() => handleAddStep()}
-                      className="siren-btn min-h-[36px] px-3 py-1 text-[11px] flex items-center gap-1"
+                      className="btn-secondary !min-h-[38px] !px-4 text-xs"
                     >
-                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Добавить Гц</span>
+                      Добавить Гц
                     </button>
                   </div>
                 </div>
@@ -347,16 +344,16 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
       </div>
 
       {/* Behavior when primary siren or standby */}
-      <div className="space-y-2 border-t border-white/10 pt-2.5">
-        <span className="block text-[11px] font-bold text-[var(--dim)]">
+      <div className="space-y-2.5 pt-3 border-t border-white/10">
+        <span className="block text-xs text-[var(--dim)]">
           Поведение кнопки MAN / СМЕНА
         </span>
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => onChangeManSiren('hold')}
             aria-pressed={manSiren === 'hold'}
-            className={`siren-btn min-h-[40px] py-1.5 px-2 text-[11.5px] ${
+            className={`siren-btn min-h-[40px] py-1.5 px-3 text-xs ${
               manSiren === 'hold' ? 'active' : ''
             }`}
           >
@@ -366,7 +363,7 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
             type="button"
             onClick={() => onChangeManSiren('toggle')}
             aria-pressed={manSiren === 'toggle'}
-            className={`siren-btn min-h-[40px] py-1.5 px-2 text-[11.5px] ${
+            className={`siren-btn min-h-[40px] py-1.5 px-3 text-xs ${
               manSiren === 'toggle' ? 'active' : ''
             }`}
           >
@@ -374,12 +371,12 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => onChangeManStyle('siren')}
             aria-pressed={manStyle === 'siren'}
-            className={`siren-btn min-h-[40px] py-1.5 px-2 text-[11.5px] ${
+            className={`siren-btn min-h-[40px] py-1.5 px-3 text-xs ${
               manStyle === 'siren' ? 'active' : ''
             }`}
           >
@@ -389,11 +386,37 @@ export const ManSettingsPanel: React.FC<ManSettingsPanelProps> = ({
             type="button"
             onClick={() => onChangeManStyle('wolf')}
             aria-pressed={manStyle === 'wolf'}
-            className={`siren-btn min-h-[40px] py-1.5 px-2 text-[11.5px] ${
+            className={`siren-btn min-h-[40px] py-1.5 px-3 text-xs ${
               manStyle === 'wolf' ? 'active' : ''
             }`}
           >
-            «Волк» (WOLF)
+            Волк (WOLF)
+          </button>
+        </div>
+
+        <span className="block text-xs text-[var(--dim)] pt-1">
+          Старт и отпускание MAN (STANDBY)
+        </span>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => onChangeManResponse('sharp')}
+            aria-pressed={manResponse === 'sharp'}
+            className={`siren-btn min-h-[40px] py-1.5 px-3 text-xs ${
+              manResponse === 'sharp' ? 'active' : ''
+            }`}
+          >
+            Резкий (по умолчанию)
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeManResponse('smooth')}
+            aria-pressed={manResponse === 'smooth'}
+            className={`siren-btn min-h-[40px] py-1.5 px-3 text-xs ${
+              manResponse === 'smooth' ? 'active' : ''
+            }`}
+          >
+            Плавный
           </button>
         </div>
       </div>

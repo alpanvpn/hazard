@@ -1,12 +1,6 @@
 import type { SirenMode } from '../audio/sirenEngine';
 
-export type SguSystemId =
-  | 'hazard'
-  | 'hazard_silver'
-  | 'hazard_alpan'
-  | 'k13'
-  | 'elina'
-  | 'grach';
+export type SguSystemId = 'hazard' | 'hazard_alpan' | 'elina' | 'grach';
 
 export type ManPresetId =
   | 'standard'
@@ -23,7 +17,7 @@ export interface ManPresetConfig {
   presetId: ManPresetId;
   fMin: number;
   fMax: number;
-  speed: number; // 0.5 .. 2.5 multiplier (1.0 = standard 2.15s up / 2.35s down)
+  speed: number;
   steps: number[];
   transition: ManTransitionStyle;
 }
@@ -39,20 +33,20 @@ export const MAN_PRESETS: ManPresetMeta[] = [
   {
     id: 'standard',
     label: 'Стандарт',
-    hint: '505–1785 Гц · классика',
+    hint: '540–1760 Гц · рупорный разгон',
     config: {
       presetId: 'standard',
-      fMin: 505,
-      fMax: 1785,
+      fMin: 540,
+      fMax: 1760,
       speed: 1.0,
-      steps: [505, 1785],
+      steps: [540, 1760],
       transition: 'glide',
     },
   },
   {
     id: 'wave_600_1000_800_1200',
     label: '600→1000→800→1200',
-    hint: 'Перелив сирены по точкам',
+    hint: 'Волна по точкам',
     config: {
       presetId: 'wave_600_1000_800_1200',
       fMin: 600,
@@ -77,14 +71,14 @@ export const MAN_PRESETS: ManPresetMeta[] = [
   },
   {
     id: 'patrol_650_1400',
-    label: 'Патруль 650–1400',
+    label: 'Патруль 650–1550',
     hint: 'Быстрая волна',
     config: {
       presetId: 'patrol_650_1400',
       fMin: 650,
-      fMax: 1400,
+      fMax: 1550,
       speed: 1.4,
-      steps: [650, 1250, 780, 1400],
+      steps: [650, 1280, 780, 1550],
       transition: 'glide',
     },
   },
@@ -104,13 +98,13 @@ export const MAN_PRESETS: ManPresetMeta[] = [
   {
     id: 'double_peak',
     label: 'Двойной пик',
-    hint: '580 → 1300 → 850 → 1650',
+    hint: '580 → 1300 → 850 → 1720',
     config: {
       presetId: 'double_peak',
       fMin: 580,
-      fMax: 1650,
+      fMax: 1720,
       speed: 1.35,
-      steps: [580, 1300, 850, 1650],
+      steps: [580, 1300, 850, 1720],
       transition: 'glide',
     },
   },
@@ -136,28 +130,6 @@ export interface SguSystemSpec {
   }>;
 }
 
-/**
- * Единый массив кнопок пульта K-13 (по видео 2: 2 квадратные кнопки сверху,
- * тонкая белая линия-разделитель, 3 квадратные кнопки снизу + круглая кнопка PULSAR справа).
- */
-export interface K13ButtonConfig {
-  id: 'short' | 'horn' | 'pulsar' | 'siren' | 'manual' | 'mode';
-  label: string;
-  row: 'top' | 'bottom';
-  col: 1 | 2 | 3 | 4;
-  action: 'short' | 'horn' | 'pulsar' | 'siren' | 'manual' | 'mode';
-  shape: 'square' | 'round';
-}
-
-export const K13_BUTTONS: K13ButtonConfig[] = [
-  { id: 'short', label: 'SHORT', row: 'top', col: 1, action: 'short', shape: 'square' },
-  { id: 'horn', label: 'HORN', row: 'top', col: 2, action: 'horn', shape: 'square' },
-  { id: 'siren', label: 'SIREN', row: 'bottom', col: 1, action: 'siren', shape: 'square' },
-  { id: 'manual', label: 'MANUAL', row: 'bottom', col: 2, action: 'manual', shape: 'square' },
-  { id: 'mode', label: 'MODE', row: 'bottom', col: 3, action: 'mode', shape: 'square' },
-  { id: 'pulsar', label: 'PULSAR', row: 'bottom', col: 4, action: 'pulsar', shape: 'round' },
-];
-
 export const SGU_SYSTEMS: Record<SguSystemId, SguSystemSpec> = {
   hazard: {
     id: 'hazard',
@@ -166,37 +138,16 @@ export const SGU_SYSTEMS: Record<SguSystemId, SguSystemSpec> = {
     brandTop: 'PREMIER',
     brandBottom: 'HAZARD',
     modelCode: '7007',
-    tagline: 'Классический чёрный корпус · 2 крутилки · MAN / PULSAR / HORN',
-    accentColor: '#eab308',
+    tagline: 'WAIL · YELP · HILO · MAN · HORN · PA · RADIO',
+    accentColor: '#d8ceff',
     manLabel: 'MAN',
     hornLabel: 'HORN',
     pttLabel: 'PTT',
     modes: [
       { mode: 'standby', label: 'STANDBY' },
-      { mode: 'hilo', label: 'HILO' },
-      { mode: 'yelp', label: 'YELP' },
       { mode: 'wail', label: 'WAIL' },
-      { mode: 'pa', label: 'PA' },
-      { mode: 'radio', label: 'RADIO' },
-    ],
-  },
-  hazard_silver: {
-    id: 'hazard_silver',
-    name: 'Hazard 7007 (Silver Metal)',
-    shortName: 'HAZARD SILVER',
-    brandTop: 'HAZARD',
-    brandBottom: '7007',
-    modelCode: '7007',
-    tagline: 'Серебристый металл · Hazard 7007 · Оригинал / Аналог',
-    accentColor: '#ff7a18',
-    manLabel: 'MAN',
-    hornLabel: 'HORN',
-    pttLabel: 'PTT',
-    modes: [
-      { mode: 'hilo', label: 'HILO' },
       { mode: 'yelp', label: 'YELP' },
-      { mode: 'wail', label: 'WAIL' },
-      { mode: 'standby', label: 'STBY' },
+      { mode: 'hilo', label: 'HILO' },
       { mode: 'pa', label: 'PA' },
       { mode: 'radio', label: 'RADIO' },
     ],
@@ -207,9 +158,9 @@ export const SGU_SYSTEMS: Record<SguSystemId, SguSystemSpec> = {
     shortName: 'HAZARD ALPAN',
     brandTop: 'Alpan VPN',
     brandBottom: 'HAZARD',
-    modelCode: '7007',
-    tagline: 'Чёрно-красный корпус · Орёл Alpan · WOLF / MAN / HORN / PULSAR',
-    accentColor: '#ef4444',
+    modelCode: 'ALPAN',
+    tagline: 'Орёл · WOLF · MAN · HORN · PULSAR',
+    accentColor: '#d8ceff',
     manLabel: 'MAN',
     hornLabel: 'HORN',
     pttLabel: 'PTT',
@@ -222,38 +173,17 @@ export const SGU_SYSTEMS: Record<SguSystemId, SguSystemSpec> = {
       { mode: 'radio', label: 'RADIO' },
     ],
   },
-  k13: {
-    id: 'k13',
-    name: 'СГУ «K-13» (ГИБДД)',
-    shortName: 'СГУ K-13',
-    brandTop: 'ГИБДД',
-    brandBottom: 'K-13',
-    modelCode: 'K-13',
-    tagline: 'Матовый корпус · SHORT · HORN · PULSAR · SIREN · MANUAL · MODE',
-    accentColor: '#f59e0b',
-    manLabel: 'MANUAL',
-    hornLabel: 'HORN',
-    pttLabel: 'ГГС',
-    modes: [
-      { mode: 'standby', label: 'ВЫКЛ' },
-      { mode: 'wail', label: 'WAIL' },
-      { mode: 'yelp', label: 'YELP' },
-      { mode: 'hilo', label: 'HILO' },
-      { mode: 'phaser', label: 'PULSAR' },
-      { mode: 'pa', label: 'PA' },
-    ],
-  },
   elina: {
     id: 'elina',
-    name: 'СГУ «Элина Смерч»',
-    shortName: 'ЭЛИНА СМЕРЧ',
+    name: 'Элина Смерч-200',
+    shortName: 'СМЕРЧ-200',
     brandTop: 'ПК ЭЛИНА',
     brandBottom: 'СМЕРЧ',
-    modelCode: '200ВТ',
-    tagline: 'Оригинальные заводские записи ПК «Элина» · WAIL / YELP / HILO / AIR HORN',
-    accentColor: '#38bdf8',
-    manLabel: 'MAN',
-    hornLabel: 'AIR HORN',
+    modelCode: '200',
+    tagline: 'Манипулятор Смерч · MANUAL · AIR-HORN · СВЕТ',
+    accentColor: '#d8ceff',
+    manLabel: 'MANUAL',
+    hornLabel: 'AIR-HORN',
     pttLabel: 'ГГС',
     modes: [
       { mode: 'standby', label: 'STANDBY' },
@@ -266,13 +196,13 @@ export const SGU_SYSTEMS: Record<SguSystemId, SguSystemSpec> = {
   },
   grach: {
     id: 'grach',
-    name: 'СГУ «Грач» (Элект)',
-    shortName: 'СГУ ГРАЧ',
+    name: 'Грач МД-200',
+    shortName: 'ГРАЧ МД',
     brandTop: 'ЭЛЕКТ',
     brandBottom: 'ГРАЧ',
-    modelCode: 'МД-200',
-    tagline: 'Реальные записи СГУ ДПС · низкий «кряк», WAIL, YELP и PULSAR',
-    accentColor: '#f87171',
+    modelCode: 'МД',
+    tagline: 'Тангента Элект · КРЯК · СИРЕНА · PULSAR · ГГС',
+    accentColor: '#d8ceff',
     manLabel: 'РУЧН',
     hornLabel: 'КРЯК',
     pttLabel: 'ГГС',
@@ -289,9 +219,12 @@ export const SGU_SYSTEMS: Record<SguSystemId, SguSystemSpec> = {
 
 export const SGU_LIST: SguSystemSpec[] = [
   SGU_SYSTEMS.hazard,
-  SGU_SYSTEMS.hazard_silver,
   SGU_SYSTEMS.hazard_alpan,
-  SGU_SYSTEMS.k13,
   SGU_SYSTEMS.elina,
   SGU_SYSTEMS.grach,
 ];
+
+export const COMBINED_PREMIUM_IMAGE_REL =
+  'assets/aistudio/Combining_remote_controls_in_image_71253a1d_2K-Photoroom_5b1d9a71.png';
+export const COMBINED_PREMIUM_IMAGE_ROOT =
+  '/assets/aistudio/Combining_remote_controls_in_image_71253a1d_2K-Photoroom_5b1d9a71.png';

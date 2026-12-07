@@ -1,0 +1,205 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Persistent user profile bound to a device/browser 6-char user ID with referral tracking and VIP access status.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "pattern": "^[A-HJ-NP-Z2-9]{6}$",
+          "minLength": 6,
+          "maxLength": 6,
+          "description": "Personal 6-character user ID assigned to device/browser."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Authenticated Firebase UID owning this profile record."
+        },
+        "referredBy": {
+          "type": "string",
+          "maxLength": 13,
+          "description": "Optional ID of the inviter."
+        },
+        "paidReferrals": {
+          "type": "number",
+          "description": "Admin-verified count of referred friends who purchased VPN."
+        },
+        "vipUnlocked": {
+          "type": "boolean",
+          "description": "Whether VIP private access is unlocked for this profile."
+        },
+        "vipUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 256,
+          "description": "Optional private VIP site URL granted to this profile."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of profile creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "userId",
+        "ownerUid",
+        "paidReferrals",
+        "vipUnlocked",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IssuedAccessCode": {
+      "title": "IssuedAccessCode",
+      "description": "Personal cryptographic access code issued by the administrator strictly bound to a single 6-char userId.",
+      "type": "object",
+      "properties": {
+        "codeId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "description": "Unique code identifier."
+        },
+        "targetUserId": {
+          "type": "string",
+          "pattern": "^[A-HJ-NP-Z2-9]{6}$",
+          "minLength": 6,
+          "maxLength": 6,
+          "description": "User 6-character ID this code belongs to."
+        },
+        "codePreview": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "description": "Issued personal code string or masked preview."
+        },
+        "vipUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 256,
+          "description": "Private VIP site/repository URL granted upon activation."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "redeemed", "revoked"],
+          "description": "Current code lifecycle status."
+        },
+        "issuedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Admin UID or server issuer identifier."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of issuance."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last status update."
+        }
+      },
+      "required": [
+        "codeId",
+        "targetUserId",
+        "codePreview",
+        "vipUrl",
+        "status",
+        "issuedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Application-wide configuration for private VIP repository link and official Telegram links.",
+      "type": "object",
+      "properties": {
+        "vipSiteUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 256,
+          "description": "Private VIP site URL managed by admin."
+        },
+        "botUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 256,
+          "description": "Official Telegram bot URL."
+        },
+        "channelUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 256,
+          "description": "Official Telegram channel URL."
+        },
+        "adminTelegram": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "description": "Admin Telegram handle for support and ID verification."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of config update."
+        }
+      },
+      "required": [
+        "vipSiteUrl",
+        "botUrl",
+        "channelUrl",
+        "adminTelegram",
+        "updatedAt"
+      ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Explicit admin allowlist record keyed by Firebase UID.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["role", "grantedAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles keyed by persistent 6-character ID."
+    },
+    "/issuedCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/IssuedAccessCode" },
+      "description": "Personal VIP access codes bound to a specific userId, admin-managed."
+    },
+    "/appConfig/{docId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Admin-managed VIP destination URL and public Telegram metadata."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Trusted administrator UID registry."
+    }
+  }
+}

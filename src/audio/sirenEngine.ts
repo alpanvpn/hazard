@@ -3,6 +3,7 @@ import {
   type ManPresetConfig,
   type SguSystemId,
 } from '../types/sgu';
+import { getAuthHeaders } from '../lib/authMemory';
 import hazardWorkletCode from './hazardWorklet.txt?raw';
 
 export type SirenMode =
@@ -15,7 +16,6 @@ export type SirenMode =
   | 'phaser'
   | 'melody';
 
-// Numeric tone codes matching HazardSynth inside public/hazard-worklet.js (used for Элина & Грач)
 const TONE_CODE: Record<SirenMode, number> = {
   standby: 0,
   pa: 0,
@@ -54,26 +54,6 @@ export interface EngineSnapshot {
   activePhrase: PhraseId | null;
 }
 
-interface MetaEntry {
-  loopStart?: number;
-  loopEnd?: number;
-  track?: number[];
-  trackStep?: number;
-  hz?: number;
-}
-
-interface ModelMetaEntry {
-  file: string;
-  loopStart?: number;
-  loopEnd?: number;
-  dur: number;
-  baseHz?: number;
-  fMin?: number;
-  fMax?: number;
-  cycle?: number;
-  isHilo?: boolean;
-}
-
 interface SynthMessage {
   type: string;
   [key: string]: unknown;
@@ -87,52 +67,41 @@ interface HazardSynthInstance {
 
 interface InlineAssets {
   workletCode?: string;
-  meta?: Record<string, MetaEntry>;
   wavBase64?: Record<string, string>;
   phrasesBase64?: Record<string, string>;
 }
 
-interface ActiveLoopVoice {
-  src: AudioBufferSourceNode;
-  gain: GainNode;
-  key: string;
-  startedAt: number;
-  fMin: number;
-  fMax: number;
-  cycle: number;
-  isHilo?: boolean;
-}
+const PHRASE_IDS: PhraseId[] = [
+  'obochina',
+  'vpravo_stop',
+  'prizhatsa',
+  'strelyat',
+  'ostanavlivaemsya',
+];
 
-interface ActiveHornVoice {
-  src: AudioBufferSourceNode;
-  gain: GainNode;
-  startAt: number;
-}
+const HORN_CLEAN_META: Record<SguSystemId, { key: string; loopStart: number }> = {
+  hazard: { key: 'clean/hazard_horn', loopStart: 0.092812 },
+  hazard_alpan: { key: 'clean/alpan_horn', loopStart: 0.172222 },
+  elina: { key: 'clean/elina_horn', loopStart: 0.074082 },
+  grach: { key: 'clean/grach_horn', loopStart: 0.03127 },
+};
 
-const MODEL_KEYS = [
-  'hazard/tone_cell',
-  'hazard/wail',
-  'hazard/yelp',
-  'hazard/hilo',
-  'hazard/phaser',
-  'hazard/horn',
-  'hazard/wolf',
-  'hazard/switch_click',
-  'alpan/tone_cell',
-  'alpan/wail',
-  'alpan/yelp',
-  'alpan/hilo',
-  'alpan/phaser',
-  'alpan/horn',
-  'alpan/wolf',
-  'k13/tone_cell',
-  'k13/wail',
-  'k13/yelp',
-  'k13/hilo',
-  'k13/pulsar',
-  'k13/horn',
-  'k13/short',
-] as const;
+const HORN_SGU_IDS: SguSystemId[] = ['hazard', 'hazard_alpan', 'elina', 'grach'];
+
+const SIREN_CLEAN_KEYS: Record<string, string> = {
+  'hazard:wail': 'clean/hazard_wail',
+  'hazard:yelp': 'clean/hazard_yelp',
+  'hazard:hilo': 'clean/hazard_hilo',
+  'elina:wail': 'clean/elina_wail',
+  'elina:yelp': 'clean/elina_yelp',
+  'elina:hilo': 'clean/elina_hilo',
+  'elina:phaser': 'clean/elina_phaser',
+  'grach:wail': 'clean/grach_wail',
+  'grach:yelp': 'clean/grach_yelp',
+  'grach:phaser': 'clean/grach_phaser',
+};
+
+const SIREN_CLEAN_LIST = Array.from(new Set(Object.values(SIREN_CLEAN_KEYS)));
 
 function getInlineAssets(): InlineAssets | undefined {
   return (window as unknown as { __ALPAN_INLINE__?: InlineAssets }).__ALPAN_INLINE__;
@@ -148,13 +117,36 @@ function base64ToArrayBuffer(b64: string): ArrayBuffer {
   return bytes.buffer;
 }
 
+function makeHornCurve(drive: number, asym = 0.06): Float32Array<ArrayBuffer> {
+  const n = 1024;
+  const buf = new ArrayBuffer(n * 4);
+  const curve = new Float32Array(buf);
+  for (let i = 0; i < n; i++) {
+    const x = (i * 2) / (n - 1) - 1;
+    if (drive <= 0.05) {
+      curve[i] = x;
+    } else {
+      const k = 1 + drive * 2.2;
+      curve[i] = Math.tanh((x + asym * x * x) * k) / Math.tanh(k);
+    }
+  }
+  return curve;
+}
+
 export class SirenAudioEngine {
   private ctx: AudioContext | null = null;
   private workletNode: AudioNode | null = null;
   private sendFn: ((m: SynthMessage, transfer?: Transferable[]) => void) | null = null;
 
   private toneFilter: BiquadFilterNode | null = null;
+  private speakerHp: BiquadFilterNode | null = null;
+  private speakerBody: BiquadFilterNode | null = null;
+  private speakerPeak: BiquadFilterNode | null = null;
+  private speakerShaper: WaveShaperNode | null = null;
+  private speakerLp: BiquadFilterNode | null = null;
   private dryGain: GainNode | null = null;
+  private cabinetConvolver: ConvolverNode | null = null;
+  private cabinetWet: GainNode | null = null;
   private delayNode: DelayNode | null = null;
   private delayFeedback: GainNode | null = null;
   private delayWet: GainNode | null = null;
@@ -167,51 +159,8 @@ export class SirenAudioEngine {
   private analyserBuf = new Float32Array(1024);
   private clickBuffer: AudioBuffer | null = null;
   private rawWavCache = new Map<string, ArrayBuffer>();
-  private metaCache: Record<string, MetaEntry> | null = null;
-
-  // Real-recording assets & 4-layer nodes (Hazard 7007, Hazard Silver, K-13)
-  private rawModelCache = new Map<string, ArrayBuffer>();
-  private modelMetaCache: Record<string, ModelMetaEntry> | null = null;
-  private modelBuffers = new Map<string, AudioBuffer>();
-  private silverEqFilter: BiquadFilterNode | null = null;
-  private silverPowerGain: GainNode | null = null;
-  private cabConvolver: ConvolverNode | null = null;
-  private cabWetGain: GainNode | null = null;
   private silentAudioEl: HTMLAudioElement | null = null;
   private micSessionActive = false;
-  private layer1DuckGain: GainNode | null = null;
-  private layer2Bus: GainNode | null = null;
-  private layer3Bus: GainNode | null = null;
-
-  private layer1Voice: ActiveLoopVoice | null = null;
-  private layer2PulsarVoice: ActiveLoopVoice | null = null;
-  private activeHornVoice: ActiveHornVoice | null = null;
-  private activeShortVoice: ActiveHornVoice | null = null;
-  private wolfOneShot: AudioBufferSourceNode | null = null;
-  private telemetryTimer: number | null = null;
-
-  // Continuous physical MAN capacitor/flywheel engine (zero-hiss PeriodicWave oscillator)
-  private manOsc: OscillatorNode | null = null;
-  private manGain: GainNode | null = null;
-  private manWaves = new Map<string, PeriodicWave>();
-  private manToneKey = '';
-  private manFreqHz = 515;
-  private manDir: 1 | -1 = 1;
-  private manEnvLevel = 0;
-  private manPressMs = 0;
-  private manReleaseMs = 0;
-  private manLastTickMs = 0;
-  private manRafId: number | null = null;
-  private manConfig: ManPresetConfig = {
-    ...DEFAULT_MAN_CONFIG,
-    steps: [...DEFAULT_MAN_CONFIG.steps],
-  };
-  private manHoldPulsarTimer: number | null = null;
-  private manPulsarEngaged = false;
-  private manStepIdx = 0;
-  private manStepElapsed = 0;
-  private shortChirpStart = 0;
-  private shortChirpUntil = 0;
 
   private radioGate: GainNode | null = null;
   private radioDuckGain: GainNode | null = null;
@@ -228,7 +177,7 @@ export class SirenAudioEngine {
   private startPromise: Promise<void> | null = null;
   private ready = false;
   private loadedCount = 0;
-  private readonly totalCount = 20 + MODEL_KEYS.length;
+  private readonly totalCount = 21; // 2 wolf + 4 clean horns + 10 clean siren loops + 5 officer phrases
 
   private powered = false;
   private mode: SirenMode = 'standby';
@@ -246,16 +195,19 @@ export class SirenAudioEngine {
   private fxBoost = 1.0;
   private echoLevel = 0;
   private tunnelLevel = 0;
-  private toneFreq = 4600;
+  private toneFreq = 5800;
   private micDb = 18;
-  private sessionType: 'ambient' | 'playback' = 'playback';
+  private sessionType: 'ambient' | 'playback' = 'ambient';
   private sguSystem: SguSystemId = 'hazard';
-  private k13SelectedMode: SirenMode = 'wail';
   private silverSpeaker: SilverSpeaker = 'hazard';
-  private silverAnalog = false;
-  private silverPower = 72;
   private hazardManSharp = false;
+  private manResponse: 'sharp' | 'smooth' = 'sharp';
   private lastClickAt = 0;
+
+  private manConfig: ManPresetConfig = {
+    ...DEFAULT_MAN_CONFIG,
+    steps: [...DEFAULT_MAN_CONFIG.steps],
+  };
 
   private currentHz = 0;
   private currentHorn = false;
@@ -268,34 +220,38 @@ export class SirenAudioEngine {
   private phraseToken = 0;
   private activePhrase: PhraseId | null = null;
 
-  private sampleCache: Array<{
-    name: string;
-    pcm: Float32Array;
-    loopStart: number;
-    loopEnd?: number;
-    track?: number[];
-    step?: number;
-    hz?: number;
-  }> = [];
-  private packSampleCache: Array<{
-    pack: 'elina' | 'grach' | 'k13';
-    name: string;
-    pcm: Float32Array;
-    loopStart: number;
-    loopEnd?: number;
-    hz?: number;
-  }> = [];
-  private wolfCache: Float32Array | null = null;
-  private wolfAudioBuf: AudioBuffer | null = null;
+  private wolfBuffers = new Map<'hazard' | 'alpan', AudioBuffer>();
+  private wolfOneShot: AudioBufferSourceNode | null = null;
+  private wolfSynthStop: (() => void) | null = null;
+  private manHoldWolfTimer: number | null = null;
+  private wolfBypassUntilRelease = false;
+
+  private hornBuffers = new Map<SguSystemId, AudioBuffer>();
+  private hornSrc: AudioBufferSourceNode | null = null;
+  private hornEnvGain: GainNode | null = null;
+  private hornWavPlaying = false;
+
+  private sirenLoopBuffers = new Map<string, AudioBuffer>();
+  private sirenLoopGain: GainNode | null = null;
+  private sirenLoopSrc: AudioBufferSourceNode | null = null;
+  private sirenLoopKey: string | null = null;
+
   private workletStatSeen = false;
   private hornPressAt = 0;
   private hornReleaseTimer: number | null = null;
+  private manPressAt = 0;
+  private manReleaseTimer: number | null = null;
+  private manTapSeq = 0;
   private wantPtt = false;
   private micAuthPromise: Promise<boolean> | null = null;
   public lastMicError = '';
 
   private onStateChange?: (snap: EngineSnapshot) => void;
   private onTelemetry?: (hz: number, level: number) => void;
+
+  private readonly curveWarm = makeHornCurve(0.04, 0.01);
+  private readonly curveMid = makeHornCurve(0.12, 0.02);
+  private readonly curveBell = makeHornCurve(0.24, 0.04);
 
   constructor(
     onStateChange?: (snap: EngineSnapshot) => void,
@@ -306,17 +262,10 @@ export class SirenAudioEngine {
     this.setupLifecycleListeners();
   }
 
-  private isModelSystem(): boolean {
-    return (
-      this.sguSystem === 'hazard_silver' ||
-      this.sguSystem === 'hazard_alpan' ||
-      this.sguSystem === 'k13'
-    );
-  }
-
   private setupLifecycleListeners() {
     if (typeof document === 'undefined') return;
     const tryResume = () => {
+      this.syncAudioSession();
       if (this.ctx && this.ctx.state !== 'running') {
         this.ctx.resume().catch(() => {});
       }
@@ -352,6 +301,13 @@ export class SirenAudioEngine {
 
   private applyAudioSession(type: 'ambient' | 'playback') {
     this.sessionType = type;
+    if (type === 'ambient' && this.silentAudioEl && !this.silentAudioEl.paused) {
+      try {
+        this.silentAudioEl.pause();
+      } catch {
+        // Ignore
+      }
+    }
     this.syncAudioSession();
     this.emit();
   }
@@ -366,68 +322,17 @@ export class SirenAudioEngine {
   }
 
   public async prefetchAll(): Promise<void> {
-    const modelPromise = Promise.all([
-      fetch('sounds/model/meta.json')
-        .then(async (r) => {
-          if (r.ok) this.modelMetaCache = (await r.json()) as Record<string, ModelMetaEntry>;
-        })
-        .catch(() => {}),
-      ...MODEL_KEYS.map(async (key) => {
-        try {
-          const r = await fetch(`sounds/model/${key}.wav`);
-          if (r.ok) {
-            this.rawModelCache.set(key, await r.arrayBuffer());
-          }
-        } catch {
-          // Offline cache handles it
-        }
-      }),
-    ]);
-
-    if (getInlineAssets()?.wavBase64) {
-      await modelPromise;
-      return;
-    }
-
+    if (getInlineAssets()?.wavBase64) return;
     const wavNames = [
-      'wail',
-      'yelp',
-      'phaser',
-      'horn',
-      'tone',
-      'wolf',
-      'elina/wail',
-      'elina/yelp',
-      'elina/hilo',
-      'elina/horn',
-      'elina/tone',
-      'grach/wail',
-      'grach/yelp',
-      'grach/phaser',
-      'grach/horn',
-      'grach/tone',
-      'k13/horn',
-      'k13/pulsar',
-      'k13/short',
-      'k13/tone',
-    ] as const;
-    const phraseUrls = [
-      'sounds/phrases/obochina.mp3',
-      'sounds/phrases/vpravo_stop.mp3',
-      'sounds/phrases/prizhatsa.mp3',
-      'sounds/phrases/strelyat.mp3',
-      'sounds/phrases/ostanavlivaemsya.mp3',
+      'clean/hazard_wolf',
+      'model/alpan/wolf',
+      ...HORN_SGU_IDS.map((id) => HORN_CLEAN_META[id].key),
+      ...SIREN_CLEAN_LIST,
     ];
     await Promise.all([
-      modelPromise,
-      fetch('sounds/meta.json')
-        .then(async (r) => {
-          if (r.ok) this.metaCache = (await r.json()) as Record<string, MetaEntry>;
-        })
-        .catch(() => {}),
       ...wavNames.map(async (name) => {
         try {
-          const r = await fetch(`sounds/${name}.wav`);
+          const r = await fetch(`sounds/${name}.wav`, { headers: getAuthHeaders() });
           if (r.ok) {
             this.rawWavCache.set(name, await r.arrayBuffer());
           }
@@ -435,14 +340,37 @@ export class SirenAudioEngine {
           // Offline cache handles it
         }
       }),
-      ...phraseUrls.map(async (u) => {
+      ...PHRASE_IDS.map(async (id) => {
         try {
-          await fetch(u);
+          await fetch(`sounds/phrases/${id}.mp3`, { headers: getAuthHeaders() });
         } catch {
           // Offline cache handles it
         }
       }),
     ]);
+  }
+
+  private createCabinetImpulse(ctx: AudioContext, duration = 0.65): AudioBuffer {
+    const sr = ctx.sampleRate;
+    const len = Math.max(256, Math.floor(sr * duration));
+    const impulse = ctx.createBuffer(2, len, sr);
+    // Street outdoor early reflections + 0.5-0.8s diffused asphalt/wall decay
+    const earlyMs = [0, 3.6, 9.4, 18.2, 31.5, 48.0, 69.0];
+    for (let c = 0; c < 2; c++) {
+      const ch = impulse.getChannelData(c);
+      for (const ms of earlyMs) {
+        const idx = Math.floor(((ms + (c === 1 ? 1.8 : 0)) / 1000) * sr);
+        if (idx >= 0 && idx < len) {
+          ch[idx] += (c === 1 ? -0.24 : 0.26) * Math.exp(-ms / 48);
+        }
+      }
+      for (let i = Math.floor(sr * 0.005); i < len; i++) {
+        const t = i / sr;
+        const env = Math.exp(-t / 0.14);
+        ch[i] += (Math.random() * 2 - 1) * env * 0.048;
+      }
+    }
+    return impulse;
   }
 
   private createImpulseResponse(ctx: AudioContext, duration = 1.15, decay = 2.8): AudioBuffer {
@@ -460,7 +388,7 @@ export class SirenAudioEngine {
   }
 
   private volCurve(v: number): number {
-    return v <= 0 ? 0 : Math.pow(v, 1.6);
+    return v <= 0 ? 0 : Math.pow(v, 1.55);
   }
 
   private kickSilentAudio(): void {
@@ -477,9 +405,7 @@ export class SirenAudioEngine {
       }
       if (this.silentAudioEl.paused) {
         const p = this.silentAudioEl.play();
-        if (p && typeof p.catch === 'function') {
-          p.catch(() => {});
-        }
+        if (p && typeof p.catch === 'function') p.catch(() => {});
       }
     } catch {
       // Ignore silent audio unlock errors
@@ -492,13 +418,12 @@ export class SirenAudioEngine {
         this.ctx = null;
         this.startPromise = null;
         this.ready = false;
-        this.manWaves.clear();
       }
       if (this.ctx && this.ctx.state === 'running') {
         return;
       }
       this.syncAudioSession();
-      if (!this.silentAudioEl || this.silentAudioEl.paused) {
+      if (this.sessionType === 'playback' && (!this.silentAudioEl || this.silentAudioEl.paused)) {
         this.kickSilentAudio();
       }
       if (!this.ctx) {
@@ -546,56 +471,41 @@ export class SirenAudioEngine {
     this.toneFilter.frequency.value = this.toneFreq;
     this.toneFilter.Q.value = 0.65;
 
-    // Model multi-layer mixer bus (Hazard 7007, Hazard Silver, K-13)
-    this.silverEqFilter = ctx.createBiquadFilter();
-    this.silverEqFilter.type = 'peaking';
-    this.silverEqFilter.frequency.value = 1400;
-    this.silverEqFilter.Q.value = 1.0;
-    this.silverEqFilter.gain.value = 0;
+    // Master compression-horn acoustic shaping: chest body + horn presence + smooth saturation
+    this.speakerHp = ctx.createBiquadFilter();
+    this.speakerHp.type = 'highpass';
+    this.speakerHp.frequency.value = 68;
+    this.speakerHp.Q.value = 0.72;
 
-    this.silverPowerGain = ctx.createGain();
-    this.silverPowerGain.gain.value = 1.0;
+    this.speakerBody = ctx.createBiquadFilter();
+    this.speakerBody.type = 'peaking';
+    this.speakerBody.frequency.value = 460;
+    this.speakerBody.Q.value = 0.9;
+    this.speakerBody.gain.value = 2.6;
 
-    this.layer1DuckGain = ctx.createGain();
-    this.layer1DuckGain.gain.value = 1.0;
+    this.speakerPeak = ctx.createBiquadFilter();
+    this.speakerPeak.type = 'peaking';
+    this.speakerPeak.frequency.value = 1650;
+    this.speakerPeak.Q.value = 1.05;
+    this.speakerPeak.gain.value = 2.5;
 
-    this.layer2Bus = ctx.createGain();
-    this.layer2Bus.gain.value = 1.0;
+    this.speakerShaper = ctx.createWaveShaper();
+    this.speakerShaper.curve = this.curveWarm;
+    this.speakerShaper.oversample = '2x';
 
-    this.layer3Bus = ctx.createGain();
-    this.layer3Bus.gain.value = 1.0;
-
-    this.layer1DuckGain.connect(this.silverEqFilter);
-    this.layer2Bus.connect(this.silverEqFilter);
-    this.layer3Bus.connect(this.silverEqFilter);
-
-    const cabWarmFilter = ctx.createBiquadFilter();
-    cabWarmFilter.type = 'lowpass';
-    cabWarmFilter.frequency.value = 3300;
-    cabWarmFilter.Q.value = 0.55;
-    this.silverEqFilter.connect(cabWarmFilter);
-    cabWarmFilter.connect(this.silverPowerGain);
-
-    // Keep direct horn/MAN compression-driver punch dry & zero-hiss (cabConvolver wet only for Hazard Alpan)
-    const cabDry = ctx.createGain();
-    cabDry.gain.value = 0.98;
-    this.cabConvolver = ctx.createConvolver();
-    this.cabConvolver.buffer = this.createImpulseResponse(ctx, 0.16, 5.0);
-    this.cabWetGain = ctx.createGain();
-    this.cabWetGain.gain.value = this.sguSystem === 'hazard_alpan' ? 0.04 : 0;
-    this.silverPowerGain.connect(cabDry);
-    cabDry.connect(this.toneFilter);
-    this.silverPowerGain.connect(this.cabConvolver);
-    this.cabConvolver.connect(this.cabWetGain);
-    this.cabWetGain.connect(this.toneFilter);
-
-    const hornHp = ctx.createBiquadFilter();
-    hornHp.type = 'highpass';
-    hornHp.frequency.value = 85;
-    hornHp.Q.value = 0.7;
+    this.speakerLp = ctx.createBiquadFilter();
+    this.speakerLp.type = 'lowpass';
+    this.speakerLp.frequency.value = 8200;
+    this.speakerLp.Q.value = 0.65;
 
     this.dryGain = ctx.createGain();
-    this.dryGain.gain.value = 1;
+    this.dryGain.gain.value = 0.84;
+
+    // Street acoustics / short outdoor reverb (Decay 0.65s, Wet 20%)
+    this.cabinetConvolver = ctx.createConvolver();
+    this.cabinetConvolver.buffer = this.createCabinetImpulse(ctx, 0.65);
+    this.cabinetWet = ctx.createGain();
+    this.cabinetWet.gain.value = 0.20;
 
     this.delayNode = ctx.createDelay(1.0);
     this.delayNode.delayTime.value = 0.19;
@@ -616,38 +526,51 @@ export class SirenAudioEngine {
     this.fxGainNode.gain.value = this.fxBoost;
 
     this.limiter = ctx.createDynamicsCompressor();
-    this.limiter.threshold.value = -1.5;
-    this.limiter.knee.value = 4;
-    this.limiter.ratio.value = 16;
+    this.limiter.threshold.value = -0.5;
+    this.limiter.knee.value = 6;
+    this.limiter.ratio.value = 8;
     this.limiter.attack.value = 0.002;
-    this.limiter.release.value = 0.06;
+    this.limiter.release.value = 0.05;
+
+    this.sirenLoopGain = ctx.createGain();
+    this.sirenLoopGain.gain.value = 0;
+    this.sirenLoopGain.connect(this.toneFilter);
 
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = 2048;
     this.analyser.smoothingTimeConstant = 0.3;
 
-    const cLen = Math.max(64, Math.floor(ctx.sampleRate * 0.004));
+    // Tactile crisp hardware relay click (~3ms)
+    const cLen = Math.max(64, Math.floor(ctx.sampleRate * 0.0035));
     const cBuf = ctx.createBuffer(1, cLen, ctx.sampleRate);
     const cData = cBuf.getChannelData(0);
     for (let i = 0; i < cLen; i++) {
       const t = i / ctx.sampleRate;
       const win = Math.sin((Math.PI * i) / (cLen - 1));
-      cData[i] = Math.sin(2 * Math.PI * 1900 * t) * Math.exp(-t / 0.0011) * win * 0.055;
+      cData[i] = Math.sin(2 * Math.PI * 1850 * t) * Math.exp(-t / 0.0009) * win * 0.07;
     }
     this.clickBuffer = cBuf;
 
-    this.toneFilter.connect(hornHp);
+    this.toneFilter.connect(this.speakerHp);
+    this.speakerHp.connect(this.speakerBody);
+    this.speakerBody.connect(this.speakerPeak);
+    this.speakerPeak.connect(this.speakerShaper);
+    this.speakerShaper.connect(this.speakerLp);
 
-    hornHp.connect(this.dryGain);
+    this.speakerLp.connect(this.dryGain);
     this.dryGain.connect(this.masterGain);
 
-    hornHp.connect(this.delayNode);
+    this.speakerLp.connect(this.cabinetConvolver);
+    this.cabinetConvolver.connect(this.cabinetWet);
+    this.cabinetWet.connect(this.masterGain);
+
+    this.speakerLp.connect(this.delayNode);
     this.delayNode.connect(this.delayFeedback);
     this.delayFeedback.connect(this.delayNode);
     this.delayNode.connect(this.delayWet);
     this.delayWet.connect(this.masterGain);
 
-    hornHp.connect(this.convolver);
+    this.speakerLp.connect(this.convolver);
     this.convolver.connect(this.tunnelWet);
     this.tunnelWet.connect(this.masterGain);
 
@@ -670,34 +593,65 @@ export class SirenAudioEngine {
     phrasePres.type = 'peaking';
     phrasePres.frequency.value = 2100;
     phrasePres.Q.value = 0.85;
-    phrasePres.gain.value = 4;
+    phrasePres.gain.value = 4.2;
     const phraseBoost = ctx.createGain();
-    phraseBoost.gain.value = 1.15;
+    phraseBoost.gain.value = 1.18;
     phraseHp.connect(phrasePres);
     phrasePres.connect(phraseBoost);
     phraseBoost.connect(this.masterGain);
     this.phraseInput = phraseHp;
 
-    this.applySilverCharacter();
+    this.applySpeakerProfile();
   }
 
-  private applySilverCharacter() {
-    if (!this.ctx || !this.silverEqFilter || !this.silverPowerGain) return;
-    const t = this.ctx.currentTime;
-    if (this.cabWetGain) {
-      this.cabWetGain.gain.setTargetAtTime(this.sguSystem === 'hazard_alpan' ? 0.04 : 0, t, 0.02);
+  private applySpeakerProfile() {
+    if (
+      !this.ctx ||
+      !this.speakerHp ||
+      !this.speakerBody ||
+      !this.speakerPeak ||
+      !this.speakerShaper ||
+      !this.speakerLp
+    ) {
+      return;
     }
-    if (this.sguSystem === 'hazard_silver') {
-      const freq =
-        this.silverSpeaker === 'bell' ? 1900 : this.silverSpeaker === 'mid' ? 1150 : 1400;
-      const gainDb = this.silverSpeaker === 'hazard' ? 0.5 : 4.2;
-      this.silverEqFilter.frequency.setTargetAtTime(freq, t, 0.02);
-      this.silverEqFilter.gain.setTargetAtTime(gainDb, t, 0.02);
-      const pGain = 0.35 + (this.silverPower / 100) * 0.72;
-      this.silverPowerGain.gain.setTargetAtTime(pGain, t, 0.025);
+    const t = this.ctx.currentTime;
+    if (this.silverSpeaker === 'bell') {
+      // "Колокол": собранный верхний рупор 420–4600 Гц без песка
+      this.speakerHp.frequency.setTargetAtTime(420, t, 0.018);
+      this.speakerHp.Q.setTargetAtTime(0.8, t, 0.018);
+      this.speakerBody.frequency.setTargetAtTime(650, t, 0.018);
+      this.speakerBody.gain.setTargetAtTime(0, t, 0.018);
+      this.speakerPeak.frequency.setTargetAtTime(2100, t, 0.018);
+      this.speakerPeak.Q.setTargetAtTime(1.8, t, 0.018);
+      this.speakerPeak.gain.setTargetAtTime(7.5, t, 0.018);
+      this.speakerLp.frequency.setTargetAtTime(4600, t, 0.018);
+      this.speakerLp.Q.setTargetAtTime(0.8, t, 0.018);
+      this.speakerShaper.curve = this.curveBell;
+    } else if (this.silverSpeaker === 'mid') {
+      // "Среднее": плотная середина 220–2400 Гц
+      this.speakerHp.frequency.setTargetAtTime(220, t, 0.018);
+      this.speakerHp.Q.setTargetAtTime(0.75, t, 0.018);
+      this.speakerBody.frequency.setTargetAtTime(520, t, 0.018);
+      this.speakerBody.gain.setTargetAtTime(1.5, t, 0.018);
+      this.speakerPeak.frequency.setTargetAtTime(950, t, 0.018);
+      this.speakerPeak.Q.setTargetAtTime(1.2, t, 0.018);
+      this.speakerPeak.gain.setTargetAtTime(3.5, t, 0.018);
+      this.speakerLp.frequency.setTargetAtTime(2400, t, 0.018);
+      this.speakerLp.Q.setTargetAtTime(1.15, t, 0.018);
+      this.speakerShaper.curve = this.curveMid;
     } else {
-      this.silverEqFilter.gain.setTargetAtTime(0, t, 0.02);
-      this.silverPowerGain.gain.setTargetAtTime(1.0, t, 0.02);
+      // "Hazard 7007": широкий чистый рупор 145–4800 Гц (пропускает и Грач 235 Гц, и верха Hazard)
+      this.speakerHp.frequency.setTargetAtTime(145, t, 0.018);
+      this.speakerHp.Q.setTargetAtTime(0.72, t, 0.018);
+      this.speakerBody.frequency.setTargetAtTime(620, t, 0.018);
+      this.speakerBody.gain.setTargetAtTime(2.4, t, 0.018);
+      this.speakerPeak.frequency.setTargetAtTime(1360, t, 0.018);
+      this.speakerPeak.Q.setTargetAtTime(1.1, t, 0.018);
+      this.speakerPeak.gain.setTargetAtTime(3.6, t, 0.018);
+      this.speakerLp.frequency.setTargetAtTime(4800, t, 0.018);
+      this.speakerLp.Q.setTargetAtTime(0.72, t, 0.018);
+      this.speakerShaper.curve = this.curveWarm;
     }
   }
 
@@ -715,7 +669,10 @@ export class SirenAudioEngine {
     }
   }
 
-  private async createScriptProcessorNode(ctx: AudioContext, inline?: InlineAssets): Promise<AudioNode | null> {
+  private async createScriptProcessorNode(
+    ctx: AudioContext,
+    inline?: InlineAssets
+  ): Promise<AudioNode | null> {
     const win = window as unknown as { HazardSynth?: new (sr: number) => HazardSynthInstance };
     const code = inline?.workletCode || hazardWorkletCode;
     if (!win.HazardSynth) {
@@ -726,7 +683,7 @@ export class SirenAudioEngine {
       } else {
         await new Promise<void>((res, rej) => {
           const s = document.createElement('script');
-          s.src = 'hazard-worklet.js?v=20261202d';
+          s.src = 'hazard-worklet.js?v=20261206c';
           s.onload = () => res();
           s.onerror = () => rej(new Error('Failed to load hazard-worklet.js'));
           document.head.appendChild(s);
@@ -749,51 +706,12 @@ export class SirenAudioEngine {
     return sp;
   }
 
-  private replayCachedSamples() {
+  private replayToSynth() {
     if (!this.sendFn) return;
     this.sendFn({ type: 'sgu', id: this.sguSystem });
-    for (const item of this.sampleCache) {
-      const copy = new Float32Array(item.pcm);
-      this.sendFn(
-        {
-          type: 'sample',
-          name: item.name,
-          pcm: copy,
-          loopStart: item.loopStart,
-          loopEnd: item.loopEnd,
-          track: item.track,
-          step: item.step,
-          hz: item.hz,
-        },
-        [copy.buffer]
-      );
-    }
-    for (const item of this.packSampleCache) {
-      const copy = new Float32Array(item.pcm);
-      this.sendFn(
-        {
-          type: 'packSample',
-          pack: item.pack,
-          name: item.name,
-          pcm: copy,
-          loopStart: item.loopStart,
-          loopEnd: item.loopEnd,
-          hz: item.hz,
-        },
-        [copy.buffer]
-      );
-    }
-    if (this.wolfCache) {
-      const wCopy = new Float32Array(this.wolfCache);
-      this.sendFn({ type: 'wolfData', pcm: wCopy }, [wCopy.buffer]);
-    }
-    this.sendFn({
-      type: 'silverOpts',
-      speaker: this.silverSpeaker,
-      analog: this.silverAnalog,
-      powerLevel: this.silverPower,
-    });
     this.sendFn({ type: 'hazardManMode', sharp: this.hazardManSharp });
+    this.sendFn({ type: 'manResponse', mode: this.manResponse });
+    this.sendFn({ type: 'ducking', enabled: this.duckingEnabled });
     this.pushManMelodyConfigToWorklet();
     this.pushState();
   }
@@ -812,12 +730,14 @@ export class SirenAudioEngine {
       try {
         const code = inline?.workletCode || hazardWorkletCode;
         if (code) {
-          blobUrl = URL.createObjectURL(
-            new Blob([code], { type: 'application/javascript' })
-          );
+          blobUrl = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
           await ctx.audioWorklet.addModule(blobUrl);
         } else {
-          await ctx.audioWorklet.addModule('hazard-worklet.js?v=20261202d');
+          const r = await fetch('hazard-worklet.js?v=20261206c', { headers: getAuthHeaders() });
+          if (!r.ok) throw new Error('Worklet access denied');
+          const text = await r.text();
+          blobUrl = URL.createObjectURL(new Blob([text], { type: 'application/javascript' }));
+          await ctx.audioWorklet.addModule(blobUrl);
         }
         const wn = new AudioWorkletNode(ctx, 'hazard-synth', {
           numberOfInputs: 0,
@@ -844,23 +764,14 @@ export class SirenAudioEngine {
     }
 
     this.ready = true;
-    this.sendFn?.({ type: 'sgu', id: this.sguSystem });
-    this.sendFn?.({
-      type: 'silverOpts',
-      speaker: this.silverSpeaker,
-      analog: this.silverAnalog,
-      powerLevel: this.silverPower,
-    });
-    this.sendFn?.({ type: 'hazardManMode', sharp: this.hazardManSharp });
-    this.pushManMelodyConfigToWorklet();
-    this.pushState();
+    this.replayToSynth();
     if (ctx.state !== 'running') {
       ctx.resume().catch(() => {});
     }
     this.emit();
 
-    // Decode audio clips in the background so interactive taps & wavetable synthesis respond with 0ms delay
-    void this.loadAllAudioAssets();
+    // Pre-decode wolf packs and officer voice phrases in background
+    void this.loadAuxiliaryAudio();
 
     if (usingWorklet && typeof window !== 'undefined') {
       const verifyWorklet = () => {
@@ -870,16 +781,16 @@ export class SirenAudioEngine {
           return;
         }
         window.setTimeout(async () => {
-          if (this.workletStatSeen || !this.ctx || !this.toneFilter || this.ctx.state !== 'running') return;
+          if (this.workletStatSeen || !this.ctx || !this.toneFilter || this.ctx.state !== 'running') {
+            return;
+          }
           try {
-            if (this.workletNode) {
-              this.workletNode.disconnect();
-            }
+            if (this.workletNode) this.workletNode.disconnect();
             const sp = await this.createScriptProcessorNode(this.ctx, inline);
             if (sp) {
               sp.connect(this.toneFilter);
               this.workletNode = sp;
-              this.replayCachedSamples();
+              this.replayToSynth();
             }
           } catch {
             // Ignore fallback errors
@@ -890,751 +801,284 @@ export class SirenAudioEngine {
     }
   }
 
-  private async loadModelAssets(): Promise<void> {
+  private async loadAuxiliaryAudio(): Promise<void> {
     if (!this.ctx) return;
-    try {
-      if (!this.modelMetaCache) {
-        const res = await fetch('sounds/model/meta.json');
-        if (res.ok) {
-          this.modelMetaCache = (await res.json()) as Record<string, ModelMetaEntry>;
-        }
-      }
-    } catch {
-      // Fallback gracefully
-    }
-
-    await Promise.all(
-      MODEL_KEYS.map(async (key) => {
-        try {
-          let ab = this.rawModelCache.get(key);
-          if (!ab) {
-            const res = await fetch(`sounds/model/${key}.wav`);
-            if (!res.ok) return;
-            ab = await res.arrayBuffer();
-            this.rawModelCache.set(key, ab);
-          }
-          if (!this.ctx) return;
-          const decoded = await this.ctx.decodeAudioData(ab.slice(0));
-          this.modelBuffers.set(key, decoded);
-          this.loadedCount++;
-          this.emit();
-        } catch {
-          // Ignore individual fetch errors
-        }
-      })
-    );
-  }
-
-  private async loadAllAudioAssets(): Promise<void> {
-    if (!this.ctx) return;
-    // Load Hazard 7007 & K-13 parametric DSP models with highest priority
-    const modelPromise = this.loadModelAssets();
-
     const inline = getInlineAssets();
-    const loadWorkletWavs = async () => {
-      if (!this.sendFn) return;
+
+    const fetchWavBuffer = async (key: string): Promise<AudioBuffer | null> => {
       try {
-        const meta = inline?.meta
-          ? inline.meta
-          : this.metaCache ?? ((await (await fetch('sounds/meta.json')).json()) as Record<string, MetaEntry>);
-        const names = ['wail', 'yelp', 'phaser', 'horn', 'tone'] as const;
-
-        await Promise.all(
-          names.map(async (name) => {
-            try {
-              let ab: ArrayBuffer;
-              if (inline?.wavBase64?.[name]) {
-                ab = base64ToArrayBuffer(inline.wavBase64[name]);
-              } else if (this.rawWavCache.has(name)) {
-                ab = this.rawWavCache.get(name)!;
-              } else {
-                const res = await fetch(`sounds/${name}.wav`);
-                if (!res.ok) return;
-                ab = await res.arrayBuffer();
-              }
-              const decoded = await this.ctx!.decodeAudioData(ab.slice(0));
-              const raw = decoded.getChannelData(0);
-              const pcmCache = new Float32Array(raw);
-              const pcmTransfer = new Float32Array(raw);
-              const m = meta[name] || {};
-              this.sampleCache.push({
-                name,
-                pcm: pcmCache,
-                loopStart: m.loopStart || 0,
-                loopEnd: m.loopEnd,
-                track: m.track,
-                step: m.trackStep,
-                hz: m.hz,
-              });
-              this.sendFn?.(
-                {
-                  type: 'sample',
-                  name,
-                  pcm: pcmTransfer,
-                  loopStart: m.loopStart || 0,
-                  loopEnd: m.loopEnd,
-                  track: m.track,
-                  step: m.trackStep,
-                  hz: m.hz,
-                },
-                [pcmTransfer.buffer]
-              );
-              this.loadedCount++;
-              this.emit();
-            } catch {
-              // Individual sample fallback
-            }
-          })
-        );
-
-        const loadWolf = async () => {
-          try {
-            let ab: ArrayBuffer | null = null;
-            if (inline?.wavBase64?.wolf) {
-              ab = base64ToArrayBuffer(inline.wavBase64.wolf);
-            } else if (this.rawWavCache.has('wolf')) {
-              ab = this.rawWavCache.get('wolf')!;
-            } else {
-              const r = await fetch('sounds/wolf.wav');
-              if (r.ok) ab = await r.arrayBuffer();
-            }
-            if (!ab || !this.ctx) return;
-            const decoded = await this.ctx.decodeAudioData(ab.slice(0));
-            this.wolfAudioBuf = decoded;
-            const raw = decoded.getChannelData(0);
-            this.wolfCache = new Float32Array(raw);
-            const pcm = new Float32Array(raw);
-            this.sendFn?.({ type: 'wolfData', pcm }, [pcm.buffer]);
-            this.loadedCount++;
-            this.emit();
-          } catch {
-            // Ignore
+        let ab: ArrayBuffer | null = null;
+        if (inline?.wavBase64?.[key]) {
+          ab = base64ToArrayBuffer(inline.wavBase64[key]);
+        } else if (this.rawWavCache.has(key)) {
+          ab = this.rawWavCache.get(key)!;
+        } else {
+          const r = await fetch(`sounds/${key}.wav`, { headers: getAuthHeaders() });
+          if (r.ok) {
+            ab = await r.arrayBuffer();
+            this.rawWavCache.set(key, ab);
           }
-        };
-
-        const packSpecs: Array<{
-          pack: 'elina' | 'grach' | 'k13';
-          name: string;
-          loopStart: number;
-          loopEnd?: number;
-          hz?: number;
-        }> = [
-          { pack: 'elina', name: 'wail', loopStart: 0 },
-          { pack: 'elina', name: 'yelp', loopStart: 0 },
-          { pack: 'elina', name: 'hilo', loopStart: 0 },
-          { pack: 'elina', name: 'horn', loopStart: 0.12, loopEnd: 0.58 },
-          { pack: 'elina', name: 'tone', loopStart: 0, hz: 1050.0 },
-          { pack: 'grach', name: 'wail', loopStart: 0 },
-          { pack: 'grach', name: 'yelp', loopStart: 0 },
-          { pack: 'grach', name: 'phaser', loopStart: 0 },
-          { pack: 'grach', name: 'horn', loopStart: 0.12, loopEnd: 1.05 },
-          { pack: 'grach', name: 'tone', loopStart: 0, hz: 1329.65 },
-          { pack: 'k13', name: 'horn', loopStart: 0.02633, loopEnd: 0.06306 },
-          { pack: 'k13', name: 'pulsar', loopStart: 0 },
-          { pack: 'k13', name: 'short', loopStart: 0 },
-          { pack: 'k13', name: 'tone', loopStart: 0.01499, loopEnd: 0.04524, hz: 1388.07 },
-        ];
-
-        const loadPacks = Promise.all(
-          packSpecs.map(async (spec) => {
-            const key = `${spec.pack}/${spec.name}`;
-            try {
-              let ab: ArrayBuffer | null = null;
-              if (inline?.wavBase64?.[key]) {
-                ab = base64ToArrayBuffer(inline.wavBase64[key]);
-              } else if (this.rawWavCache.has(key)) {
-                ab = this.rawWavCache.get(key)!;
-              } else {
-                const r = await fetch(`sounds/${key}.wav`);
-                if (r.ok) ab = await r.arrayBuffer();
-              }
-              if (!ab || !this.ctx) return;
-              const decoded = await this.ctx.decodeAudioData(ab.slice(0));
-              const raw = decoded.getChannelData(0);
-              const pcmCache = new Float32Array(raw);
-              const pcmTransfer = new Float32Array(raw);
-              this.packSampleCache.push({
-                pack: spec.pack,
-                name: spec.name,
-                pcm: pcmCache,
-                loopStart: spec.loopStart,
-                loopEnd: spec.loopEnd,
-                hz: spec.hz,
-              });
-              this.sendFn?.(
-                {
-                  type: 'packSample',
-                  pack: spec.pack,
-                  name: spec.name,
-                  pcm: pcmTransfer,
-                  loopStart: spec.loopStart,
-                  loopEnd: spec.loopEnd,
-                  hz: spec.hz,
-                },
-                [pcmTransfer.buffer]
-              );
-              this.loadedCount++;
-              this.emit();
-            } catch {
-              // Individual pack sample fallback
-            }
-          })
-        );
-
-        await Promise.all([loadWolf(), loadPacks]);
+        }
+        if (!ab || !this.ctx) return null;
+        return await this.ctx.decodeAudioData(ab.slice(0));
       } catch {
-        // Ignore load errors
+        return null;
       }
     };
 
-    await Promise.all([modelPromise, loadWorkletWavs()]);
-    this.pushManMelodyConfigToWorklet();
+    const loadWolves = Promise.all([
+      fetchWavBuffer('clean/hazard_wolf').then((buf) => {
+        if (buf) {
+          this.wolfBuffers.set('hazard', buf);
+          this.loadedCount++;
+          this.emit();
+        }
+      }),
+      fetchWavBuffer('model/alpan/wolf').then((buf) => {
+        if (buf) {
+          this.wolfBuffers.set('alpan', buf);
+          this.loadedCount++;
+          this.emit();
+        }
+      }),
+    ]);
+
+    const loadCleanHorns = Promise.all(
+      HORN_SGU_IDS.map((id) =>
+        fetchWavBuffer(HORN_CLEAN_META[id].key).then((buf) => {
+          if (buf) {
+            this.hornBuffers.set(id, buf);
+            this.loadedCount++;
+            this.emit();
+          }
+        })
+      )
+    );
+
+    const loadCleanSirens = Promise.all(
+      SIREN_CLEAN_LIST.map((key) =>
+        fetchWavBuffer(key).then((buf) => {
+          if (buf) {
+            this.sirenLoopBuffers.set(key, buf);
+            this.loadedCount++;
+            this.emit();
+          }
+        })
+      )
+    );
+
+    const loadPhrases = Promise.all(
+      PHRASE_IDS.map(async (id) => {
+        try {
+          const decoded = await this.decodePhrase(id);
+          if (decoded) {
+            this.loadedCount++;
+            this.emit();
+          }
+        } catch {
+          // Non-blocking
+        }
+      })
+    );
+
+    await Promise.all([loadWolves, loadCleanHorns, loadCleanSirens, loadPhrases]);
+  }
+
+  private startHornWav(): boolean {
+    if (!this.ctx || !this.toneFilter || this.hornSrc) return false;
+    const buf = this.hornBuffers.get(this.sguSystem);
+    if (!buf) return false;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.loopStart = Math.min(Math.max(0, buf.duration - 0.025), HORN_CLEAN_META[this.sguSystem].loopStart);
+    src.loopEnd = buf.duration;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.98, t + 0.008);
+
+    src.connect(g);
+    g.connect(this.toneFilter);
+    src.start(t, 0);
+
+    this.hornSrc = src;
+    this.hornEnvGain = g;
+    this.hornWavPlaying = true;
+    return true;
+  }
+
+  private stopHornWav(immediate = false): void {
+    const src = this.hornSrc;
+    const g = this.hornEnvGain;
+    this.hornSrc = null;
+    this.hornEnvGain = null;
+    this.hornWavPlaying = false;
+    if (!src && !g) return;
+
+    if (immediate || !this.ctx) {
+      try {
+        src?.stop();
+      } catch {
+        // Ignore
+      }
+      try {
+        src?.disconnect();
+        g?.disconnect();
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
+    const t = this.ctx.currentTime;
+    if (g) {
+      try {
+        g.gain.cancelScheduledValues(t);
+        g.gain.setValueAtTime(g.gain.value, t);
+        g.gain.setTargetAtTime(0.0001, t, 0.012);
+      } catch {
+        // Ignore
+      }
+    }
+    try {
+      src?.stop(t + 0.085);
+    } catch {
+      // Ignore
+    }
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        try {
+          src?.disconnect();
+          g?.disconnect();
+        } catch {
+          // Ignore
+        }
+      }, 120);
+    }
+  }
+
+  private ensureSirenLoop(key: string): boolean {
+    if (!this.ctx || !this.sirenLoopGain) return false;
+    const buf = this.sirenLoopBuffers.get(key);
+    if (!buf) return false;
+    if (this.sirenLoopSrc && this.sirenLoopKey === key) return true;
+
+    this.stopSirenLoop(true);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.loopStart = 0;
+    src.loopEnd = buf.duration;
+    src.connect(this.sirenLoopGain);
+    src.start(this.ctx.currentTime, 0);
+    this.sirenLoopSrc = src;
+    this.sirenLoopKey = key;
+    return true;
+  }
+
+  private stopSirenLoop(immediate = false): void {
+    const src = this.sirenLoopSrc;
+    this.sirenLoopSrc = null;
+    this.sirenLoopKey = null;
+    if (this.ctx && this.sirenLoopGain) {
+      const t = this.ctx.currentTime;
+      try {
+        this.sirenLoopGain.gain.cancelScheduledValues(t);
+        this.sirenLoopGain.gain.setValueAtTime(this.sirenLoopGain.gain.value, t);
+        if (immediate) {
+          this.sirenLoopGain.gain.setValueAtTime(0, t);
+        } else {
+          this.sirenLoopGain.gain.linearRampToValueAtTime(0, t + 0.014);
+        }
+      } catch {
+        // Ignore
+      }
+    }
+    if (!src) return;
+    if (immediate || !this.ctx) {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+    const stopAt = this.ctx.currentTime + 0.025;
+    try {
+      src.stop(stopAt);
+    } catch {
+      // Ignore
+    }
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        try {
+          src.disconnect();
+        } catch {
+          // Ignore
+        }
+      }, 60);
+    }
+  }
+
+  private estimateAnalyserHz(): number {
+    if (!this.analyser || !this.ctx || !this.powered) return 0;
+    this.analyser.getFloatTimeDomainData(this.analyserBuf);
+    const buf = this.analyserBuf;
+    let maxAbs = 0;
+    for (let i = 0; i < buf.length; i++) {
+      const a = buf[i] < 0 ? -buf[i] : buf[i];
+      if (a > maxAbs) maxAbs = a;
+    }
+    if (maxAbs < 0.015) return 0;
+    const crossings: number[] = [];
+    for (let i = 1; i < buf.length; i++) {
+      if (buf[i - 1] <= 0 && buf[i] > 0) {
+        crossings.push(i);
+      }
+    }
+    if (crossings.length < 3) return 0;
+    const avgPeriod = (crossings[crossings.length - 1] - crossings[0]) / (crossings.length - 1);
+    const est = this.ctx.sampleRate / Math.max(1, avgPeriod);
+    return est >= 180 && est <= 2800 ? Math.round(est) : 0;
   }
 
   private handleStat(m: SynthMessage) {
     if (m.type !== 'stat') return;
     this.workletStatSeen = true;
-    // Ignore worklet telemetry when Hazard/Silver/K-13 multi-layer Web Audio mixer is active
-    if (this.isModelSystem()) return;
-    const f = typeof m.f === 'number' ? m.f : 0;
-    const horn = Boolean(m.horn);
-    const wolf = Boolean(m.wolf);
-    const sounding = Boolean(m.sounding);
+    let f = typeof m.f === 'number' ? m.f : 0;
+    const horn = Boolean(m.horn) || this.hornWavPlaying;
+    const wolf = this.currentWolf;
+    const wavLoopActive = Boolean(this.sirenLoopSrc && this.sirenLoopKey && !this.hornHeld);
+    const sounding = Boolean(m.sounding) || wolf || this.hornWavPlaying || wavLoopActive;
+    if ((f === 0 || horn || wavLoopActive) && this.powered && (this.hornWavPlaying || wavLoopActive)) {
+      const est = this.estimateAnalyserHz();
+      if (est > 0) f = est;
+    }
     this.currentHz = f;
     this.onTelemetry?.(this.powered ? f : 0, this.getMeterLevel());
-    if (
-      horn !== this.currentHorn ||
-      wolf !== this.currentWolf ||
-      sounding !== this.currentSounding
-    ) {
+    if (horn !== this.currentHorn || sounding !== this.currentSounding) {
       this.currentHorn = horn;
-      this.currentWolf = wolf;
       this.currentSounding = sounding;
       this.emit();
     }
   }
 
-  // --- Real-Recording Multi-Layer Player (Layer 1 Primary + Layer 2 MAN/PULSAR + Layer 3 HORN/SHORT) ---
-  private resolveModelKey(role: 'primary' | 'pulsar' | 'horn'): string | null {
-    const pack =
-      this.sguSystem === 'k13'
-        ? 'k13'
-        : this.sguSystem === 'hazard_alpan'
-        ? 'alpan'
-        : 'hazard';
-    if (role === 'horn') return `${pack}/horn`;
-    if (role === 'pulsar') return pack === 'k13' ? 'k13/pulsar' : `${pack}/phaser`;
-    if (role === 'primary') {
-      const m = this.altActive
-        ? this.mode === 'hilo'
-          ? 'wail'
-          : this.mode === 'wail'
-          ? 'yelp'
-          : this.mode === 'yelp'
-          ? 'phaser'
-          : this.mode === 'phaser' || this.mode === 'melody'
-          ? 'yelp'
-          : this.mode
-        : this.mode;
-      if (m === 'wail') return `${pack}/wail`;
-      if (m === 'yelp') return `${pack}/yelp`;
-      if (m === 'hilo') return `${pack}/hilo`;
-      if (m === 'phaser') return pack === 'k13' ? 'k13/pulsar' : `${pack}/phaser`;
-      if (m === 'melody') return `${pack}/wail`;
-    }
-    return null;
-  }
-
-  private getAttackReleaseSec(key: string): { attack: number; release: number } {
-    if (key.includes('yelp')) return { attack: 0.012, release: 0.065 };
-    if (key.includes('hilo')) return { attack: 0.010, release: 0.060 };
-    if (key.includes('phaser') || key.includes('pulsar')) return { attack: 0.010, release: 0.060 };
-    return { attack: 0.015, release: 0.085 };
-  }
-
-  private startLoopVoice(
-    key: string,
-    dest: AudioNode,
-    gainLevel: number,
-    prev: ActiveLoopVoice | null
-  ): ActiveLoopVoice | null {
-    if (prev && prev.key === key) {
-      return prev;
-    }
-    if (prev) {
-      this.stopLoopVoice(prev, 0.025);
-    }
-    if (!this.ctx) return null;
-    const buf = this.modelBuffers.get(key);
-    if (!buf) return null;
-
-    const meta = this.modelMetaCache?.[key];
-    const loopStart = meta?.loopStart ?? 0;
-    const loopEnd = meta?.loopEnd ?? buf.duration;
-    const { attack } = this.getAttackReleaseSec(key);
-
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
-    src.loop = true;
-    src.loopStart = loopStart;
-    src.loopEnd = Math.min(buf.duration, loopEnd);
-    if (this.sguSystem === 'hazard_silver' && this.silverAnalog) {
-      src.playbackRate.value = 0.994 + Math.random() * 0.012;
-    }
-
-    const g = this.ctx.createGain();
-    const t = this.ctx.currentTime;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(gainLevel, t + attack);
-
-    src.connect(g);
-    g.connect(dest);
-    src.start(t, loopStart);
-
-    return {
-      src,
-      gain: g,
-      key,
-      startedAt: performance.now(),
-      fMin: meta?.fMin ?? 640,
-      fMax: meta?.fMax ?? 1780,
-      cycle: meta?.cycle ?? 1.0,
-      isHilo: meta?.isHilo ?? key.includes('hilo'),
-    };
-  }
-
-  private stopLoopVoice(voice: ActiveLoopVoice | null, releaseOverride?: number): null {
-    if (!voice || !this.ctx) return null;
-    const { release } = this.getAttackReleaseSec(voice.key);
-    const rel = releaseOverride ?? release;
-    const t = this.ctx.currentTime;
-    try {
-      voice.gain.gain.cancelScheduledValues(t);
-      voice.gain.gain.setValueAtTime(Math.max(0.0001, voice.gain.gain.value), t);
-      voice.gain.gain.exponentialRampToValueAtTime(0.0001, t + rel);
-      voice.src.stop(t + rel + 0.02);
-    } catch {
-      // Ignore already stopped
-    }
-    return null;
-  }
-
-  private clearManHoldPulsarTimer() {
-    if (this.manHoldPulsarTimer !== null && typeof window !== 'undefined') {
-      window.clearTimeout(this.manHoldPulsarTimer);
-      this.manHoldPulsarTimer = null;
+  private clearManHoldWolfTimer() {
+    if (this.manHoldWolfTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.manHoldWolfTimer);
+      this.manHoldWolfTimer = null;
     }
   }
 
-  private getManBounds(): { fMin: number; fFloor: number; fMax: number; toneKey: string } {
-    const customRange =
-      this.manConfig.presetId !== 'standard' ||
-      this.manConfig.fMin !== 505 ||
-      this.manConfig.fMax !== 1785;
-
-    if (this.sguSystem === 'k13') {
-      if (customRange) {
-        return {
-          fMin: this.manConfig.fMin,
-          fFloor: this.manConfig.fMin,
-          fMax: this.manConfig.fMax,
-          toneKey: 'k13/tone_cell',
-        };
-      }
-      return { fMin: 525, fFloor: 525, fMax: 1360, toneKey: 'k13/tone_cell' };
-    }
-    const toneKey = this.sguSystem === 'hazard_alpan' ? 'alpan/tone_cell' : 'hazard/tone_cell';
-    if (customRange) {
-      return {
-        fMin: this.manConfig.fMin,
-        fFloor: this.manConfig.fMin,
-        fMax: this.manConfig.fMax,
-        toneKey,
-      };
-    }
-    if (this.sguSystem === 'hazard_alpan') {
-      return { fMin: 515, fFloor: 515, fMax: 1580, toneKey };
-    }
-    return { fMin: 505, fFloor: 505, fMax: 1785, toneKey };
-  }
-
-  private getManPeriodicWave(toneKey: string): PeriodicWave | null {
-    if (!this.ctx) return null;
-    const cached = this.manWaves.get(toneKey);
-    if (cached) return cached;
-
-    // Exact measured Fourier harmonics from real SGU hardware cells (0% seam click, 0% hiss)
-    const harmonics: Array<[number, number]> =
-      toneKey === 'k13/tone_cell'
-        ? [
-            [1, 0.42],
-            [2, 0.024],
-            [3, 0.068],
-            [4, 0.011],
-            [5, 0.010],
-            [6, 0.006],
-          ]
-        : toneKey === 'alpan/tone_cell'
-        ? [
-            [1, 0.3866],
-            [2, 0.0153],
-            [3, 0.0718],
-            [4, 0.0125],
-            [5, 0.0125],
-            [6, 0.0108],
-            [7, 0.0103],
-            [8, 0.0085],
-            [9, 0.0078],
-          ]
-        : [
-            [1, 1.000],
-            [2, 0.019],
-            [3, 0.028],
-            [4, 0.003],
-            [5, 0.012],
-            [6, 0.002],
-            [7, 0.003],
-          ];
-
-    const maxK = harmonics[harmonics.length - 1][0];
-    const real = new Float32Array(maxK + 1);
-    const imag = new Float32Array(maxK + 1);
-    for (const [k, amp] of harmonics) {
-      imag[k] = amp;
-    }
-    try {
-      const wave = this.ctx.createPeriodicWave(real, imag, { disableNormalization: false });
-      this.manWaves.set(toneKey, wave);
-      return wave;
-    } catch {
-      return null;
-    }
-  }
-
-  private stopManVoiceImmediate() {
-    if (this.manOsc && this.ctx) {
-      try {
-        this.manOsc.stop();
-        this.manOsc.disconnect();
-      } catch {
-        // Ignore
-      }
-    }
-    if (this.manGain) {
-      try {
-        this.manGain.disconnect();
-      } catch {
-        // Ignore
-      }
-    }
-    this.manOsc = null;
-    this.manGain = null;
-    this.manEnvLevel = 0;
-  }
-
-  private ensureManLoopPlaying(pressEvent: boolean) {
-    if (!this.ctx || !this.layer2Bus) return;
-    const { fFloor, fMax, toneKey } = this.getManBounds();
-    const now = performance.now();
-
-    if (pressEvent) {
-      const idleSec = this.manReleaseMs > 0 ? (now - this.manReleaseMs) / 1000 : 99;
-      const primaryActive = Boolean(this.layer1Voice && this.isPrimarySirenMode(this.mode));
-      const seededHz = primaryActive && this.layer1Voice ? this.estimateVoiceHz(this.layer1Voice) : fFloor;
-      const tailFloor = Math.min(315, fFloor * 0.62);
-      const coastActive = Boolean(this.manOsc && this.manEnvLevel > 0.02 && this.manFreqHz >= tailFloor);
-      if (this.manConfig.presetId !== 'standard' && this.manConfig.steps.length >= 2) {
-        if (this.manReleaseMs === 0 || idleSec > 1.8) {
-          this.manStepIdx = 0;
-          this.manStepElapsed = 0;
-          this.manFreqHz = this.manConfig.steps[0];
-        } else {
-          this.manFreqHz = Math.min(2500, Math.max(300, this.manFreqHz));
-        }
-      } else if (coastActive) {
-        // Rapid re-tap during smooth coast-down: immediately grab current Hz and sweep UP
-        this.manFreqHz = Math.min(fMax, Math.max(tailFloor, this.manFreqHz));
-        this.manDir = 1;
-      } else if (primaryActive && (this.manReleaseMs === 0 || idleSec > 1.4 || this.manFreqHz < fFloor)) {
-        // Pick up pitch seamlessly from playing WAIL / YELP / HILO so MAN alters it cleanly
-        this.manFreqHz = Math.min(fMax, Math.max(fFloor, seededHz));
-        this.manDir = 1;
-      } else if (this.manReleaseMs === 0 || idleSec > 2.8 || this.manFreqHz < fFloor) {
-        this.manFreqHz = fFloor;
-        this.manDir = 1;
-      } else {
-        // Resume cleanly from current capacitor charge/direction for staccato climbs & descents
-        this.manFreqHz = Math.min(fMax, Math.max(fFloor, this.manFreqHz));
-      }
-      this.manPressMs = now;
-    }
-
-    const isSharpMan =
-      this.sguSystem === 'hazard_alpan' ||
-      this.sguSystem === 'k13' ||
-      (this.sguSystem === 'hazard_silver' && this.hazardManSharp);
-    const attackSec = isSharpMan ? 0.0038 : this.sguSystem === 'hazard_silver' ? 0.018 : 0.008;
-    const peakGain = isSharpMan ? 0.94 : 0.78;
-
-    if (!this.manOsc || !this.manGain || this.manToneKey !== toneKey) {
-      this.stopManVoiceImmediate();
-      const osc = this.ctx.createOscillator();
-      const wave = this.getManPeriodicWave(toneKey);
-      if (wave) {
-        osc.setPeriodicWave(wave);
-      } else {
-        osc.type = 'sawtooth';
-      }
-      const t = this.ctx.currentTime;
-      osc.frequency.setValueAtTime(Math.max(220, Math.min(2600, this.manFreqHz)), t);
-
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(peakGain, t + attackSec);
-      osc.connect(g);
-      g.connect(this.layer2Bus);
-      osc.start(t);
-
-      this.manOsc = osc;
-      this.manGain = g;
-      this.manToneKey = toneKey;
-      this.manEnvLevel = peakGain;
-    } else if (pressEvent) {
-      const t = this.ctx.currentTime;
-      this.manGain.gain.cancelScheduledValues(t);
-      this.manGain.gain.setValueAtTime(Math.max(0.0005, this.manEnvLevel), t);
-      this.manGain.gain.linearRampToValueAtTime(peakGain, t + attackSec);
-      this.manEnvLevel = peakGain;
-    }
-
-    this.manLastTickMs = now;
-    this.startManPhysicsLoop();
-  }
-
-  private startManPhysicsLoop() {
-    if (this.manRafId !== null || typeof window === 'undefined') return;
-    const step = (now: number) => {
-      if (!this.isModelSystem() || !this.powered) {
-        this.manRafId = null;
-        this.stopManVoiceImmediate();
-        return;
-      }
-      const dt = Math.min(0.05, Math.max(0.001, (now - this.manLastTickMs) / 1000));
-      this.manLastTickMs = now;
-
-      const { fMin, fFloor, fMax } = this.getManBounds();
-      const manManualActive =
-        this.manHeld &&
-        !this.pulsarHeld &&
-        !this.manPulsarEngaged &&
-        this.manStyle !== 'wolf' &&
-        !(this.isPrimarySirenMode(this.mode) && this.manSiren === 'toggle');
-
-      const isSharpMan =
-        this.sguSystem === 'hazard_alpan' ||
-        this.sguSystem === 'k13' ||
-        (this.sguSystem === 'hazard_silver' && this.hazardManSharp);
-
-      if (manManualActive) {
-        const speed = Math.max(0.5, Math.min(2.5, this.manConfig.speed || 1));
-        if (this.manConfig.presetId !== 'standard' && this.manConfig.steps.length >= 2) {
-          const steps = this.manConfig.steps;
-          if (this.manConfig.transition === 'step') {
-            const stepDur = 0.24 / speed;
-            this.manStepElapsed += dt;
-            while (this.manStepElapsed >= stepDur) {
-              this.manStepElapsed -= stepDur;
-              this.manStepIdx = (this.manStepIdx + 1) % steps.length;
-            }
-            this.manFreqHz = steps[this.manStepIdx];
-          } else {
-            const segDur = 0.34 / speed;
-            this.manStepElapsed += dt;
-            while (this.manStepElapsed >= segDur) {
-              this.manStepElapsed -= segDur;
-              this.manStepIdx = (this.manStepIdx + 1) % steps.length;
-            }
-            const aIdx = this.manStepIdx % steps.length;
-            const bIdx = (aIdx + 1) % steps.length;
-            const aHz = steps[aIdx];
-            const bHz = steps[bIdx];
-            const frac = Math.max(0, Math.min(1, this.manStepElapsed / segDur));
-            this.manFreqHz = aHz * Math.pow(bHz / aHz, frac);
-          }
-        } else {
-          const tauUp = (isSharpMan ? 0.21 : 0.30) / speed;
-          const hiTarget = fMax + Math.max(40, (fMax - fFloor) * 0.16);
-          if (this.manDir === 1) {
-            this.manFreqHz += (hiTarget - this.manFreqHz) * (1 - Math.exp(-dt / tauUp));
-            if (this.manFreqHz >= fMax) {
-              this.manFreqHz = fMax;
-              this.manDir = -1;
-            }
-          } else {
-            this.manFreqHz *= Math.exp((-dt * speed) / 0.79);
-            if (this.manFreqHz <= fFloor) {
-              this.manFreqHz = fFloor;
-              this.manDir = 1;
-            }
-          }
-        }
-        const peakGain = isSharpMan ? 0.94 : 0.78;
-        const attackTau = isSharpMan ? 0.0038 : this.sguSystem === 'hazard_silver' ? 0.018 : 0.008;
-        this.manEnvLevel = Math.min(peakGain, this.manEnvLevel + (peakGain - this.manEnvLevel) * Math.min(1, dt / attackTau));
-      } else {
-        const sinceReleaseSec = this.manReleaseMs > 0 ? Math.max(0, (now - this.manReleaseMs) / 1000) : 99;
-        const tailFloor = Math.min(315, fFloor * 0.62);
-        if (isSharpMan || this.manPulsarEngaged) {
-          this.manEnvLevel *= Math.exp(-dt / 0.0055);
-          if (this.manEnvLevel < 0.0002) this.manEnvLevel = 0;
-          if (!this.manPulsarEngaged && sinceReleaseSec > 1.2 && this.manFreqHz > fFloor) {
-            this.manFreqHz = fFloor + (this.manFreqHz - fFloor) * Math.exp(-dt / 0.85);
-            if (this.manFreqHz < fFloor + 1) this.manFreqHz = fFloor;
-          }
-        } else {
-          // Video-accurate smooth capacitor coast-down everywhere (Hazard Silver & K-13)
-          const primaryActive = Boolean(this.layer1Voice && this.isPrimarySirenMode(this.mode));
-          this.manFreqHz *= Math.exp(-dt / 0.79);
-          if (this.manFreqHz <= tailFloor + 2) {
-            this.manFreqHz = tailFloor;
-            this.manEnvLevel = 0;
-          } else if (primaryActive) {
-            // Smoothly taper off over ~0.35s while WAIL/YELP/HILO swells back in
-            this.manEnvLevel *= Math.exp(-dt / 0.24);
-          } else if (this.manFreqHz > fFloor) {
-            this.manEnvLevel = 0.78;
-          } else {
-            const frac = Math.max(0, (this.manFreqHz - tailFloor) / Math.max(20, fFloor - tailFloor));
-            this.manEnvLevel = 0.78 * Math.pow(frac, 0.75);
-          }
-          if (this.manEnvLevel < 0.002) this.manEnvLevel = 0;
-        }
-      }
-
-      if (this.ctx && this.manOsc && this.manGain) {
-        const t = this.ctx.currentTime;
-        const drift =
-          this.sguSystem === 'hazard_silver' && this.silverAnalog
-            ? 1 + 0.004 * Math.sin(now * 0.009)
-            : 1;
-        const freq = Math.max(220, Math.min(2600, this.manFreqHz * drift));
-        const freqLag =
-          this.manConfig.presetId !== 'standard' && this.manConfig.transition === 'step' ? 0.006 : 0.004;
-        this.manOsc.frequency.setTargetAtTime(freq, t, freqLag);
-        const gainLag = isSharpMan ? 0.0035 : 0.006;
-        this.manGain.gain.setTargetAtTime(Math.max(0.0001, this.manEnvLevel), t, gainLag);
-
-        const sinceReleaseSec = this.manReleaseMs > 0 ? Math.max(0, (now - this.manReleaseMs) / 1000) : 99;
-        if (!manManualActive && this.manEnvLevel < 0.002 && (this.manPulsarEngaged || !isSharpMan || sinceReleaseSec > 2.8)) {
-          this.stopManVoiceImmediate();
-          this.updateModelLayers();
-        }
-      }
-
-      const sinceReleaseSec = this.manReleaseMs > 0 ? Math.max(0, (now - this.manReleaseMs) / 1000) : 99;
-      if (manManualActive || this.manOsc || sinceReleaseSec < 2.9) {
-        this.manRafId = window.requestAnimationFrame(step);
-      } else {
-        this.manFreqHz = fMin;
-        this.manDir = 1;
-        this.manRafId = null;
-      }
-    };
-    this.manLastTickMs = performance.now();
-    this.manRafId = window.requestAnimationFrame(step);
-  }
-
-  private triggerModelHornNow() {
-    if (!this.ctx || !this.layer3Bus) return;
-    const hKey = this.resolveModelKey('horn');
-    if (!hKey) return;
-    const buf = this.modelBuffers.get(hKey);
-    if (!buf) return;
-    const meta = this.modelMetaCache?.[hKey];
-    const t = this.ctx.currentTime;
-
-    // Cross-fade out any lingering previous horn tail in 10ms for crisp polyphonic rapid-fire taps
-    if (this.activeHornVoice) {
-      const prev = this.activeHornVoice;
-      this.activeHornVoice = null;
-      try {
-        prev.gain.gain.cancelScheduledValues(t);
-        prev.gain.gain.setValueAtTime(Math.max(0.0001, prev.gain.gain.value), t);
-        prev.gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.012);
-        prev.src.stop(t + 0.018);
-      } catch {
-        // Ignore
-      }
-    }
-
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
-    src.loop = true;
-    src.loopStart = meta?.loopStart ?? 0;
-    src.loopEnd = Math.min(buf.duration, meta?.loopEnd ?? buf.duration);
-    if (this.sguSystem === 'hazard_silver' && this.silverAnalog) {
-      src.playbackRate.value = 0.995 + Math.random() * 0.01;
-    }
-
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.98, t + 0.004);
-
-    src.connect(g);
-    g.connect(this.layer3Bus);
-    // Start at offset 0 for the genuine hardware air-horn transient punch!
-    src.start(t, 0);
-
-    this.activeHornVoice = { src, gain: g, startAt: t };
-  }
-
-  private releaseModelHornNow() {
-    const v = this.activeHornVoice;
-    this.activeHornVoice = null;
-    if (!v || !this.ctx) return;
-    const t = this.ctx.currentTime;
-    // Ensure tiny 10ms finger flicks still get 42ms crisp body before 95ms speaker tail
-    const relStart = Math.max(t, v.startAt + 0.042);
-    try {
-      v.gain.gain.cancelScheduledValues(t);
-      v.gain.gain.setValueAtTime(Math.max(0.0001, v.gain.gain.value), t);
-      if (relStart > t + 0.001) {
-        v.gain.gain.setValueAtTime(0.98, relStart);
-      }
-      v.gain.gain.exponentialRampToValueAtTime(0.0001, relStart + 0.095);
-      v.src.stop(relStart + 0.115);
-    } catch {
-      // Ignore
-    }
-  }
-
-  private stopAllModelVoices(immediate = false) {
-    const rel = immediate ? 0.015 : undefined;
-    this.layer1Voice = this.stopLoopVoice(this.layer1Voice, rel);
-    this.layer2PulsarVoice = this.stopLoopVoice(this.layer2PulsarVoice, rel);
-    this.releaseModelHornNow();
-    if (this.activeShortVoice && this.ctx) {
-      const sv = this.activeShortVoice;
-      this.activeShortVoice = null;
-      const t = this.ctx.currentTime;
-      try {
-        sv.gain.gain.cancelScheduledValues(t);
-        sv.gain.gain.setValueAtTime(Math.max(0.0001, sv.gain.gain.value), t);
-        sv.gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.02);
-        sv.src.stop(t + 0.03);
-      } catch {
-        // Ignore
-      }
-    }
-    if (immediate) {
-      this.stopManVoiceImmediate();
-      if (this.manRafId !== null && typeof window !== 'undefined') {
-        window.cancelAnimationFrame(this.manRafId);
-        this.manRafId = null;
-      }
-    }
+  private stopWolfOneShot() {
     if (this.wolfOneShot) {
       try {
+        this.wolfOneShot.onended = null;
         this.wolfOneShot.stop();
         this.wolfOneShot.disconnect();
       } catch {
@@ -1642,171 +1086,141 @@ export class SirenAudioEngine {
       }
       this.wolfOneShot = null;
     }
-  }
-
-  private estimateVoiceHz(v: ActiveLoopVoice): number {
-    if (v.fMin === v.fMax) return v.fMin;
-    const elapsed = (performance.now() - v.startedAt) / 1000;
-    const ph = (elapsed % v.cycle) / v.cycle;
-    if (v.isHilo) return ph < 0.5 ? v.fMax : v.fMin;
-    const tri = ph < 0.55 ? ph / 0.55 : 1 - (ph - 0.55) / 0.45;
-    return Math.round(v.fMin * Math.pow(v.fMax / v.fMin, Math.max(0, Math.min(1, tri))));
-  }
-
-  private updateModelSoundingState() {
-    const manAudible = Boolean(this.manOsc && this.manEnvLevel > 0.01);
-    const shortAudible = performance.now() < this.shortChirpUntil;
-    const activeVoice = this.activeHornVoice || this.layer2PulsarVoice || this.layer1Voice;
-    this.currentHorn = this.powered && this.hornHeld;
-    this.currentSounding =
-      this.powered &&
-      Boolean(
-        activeVoice ||
-          manAudible ||
-          shortAudible ||
-          this.currentWolf ||
-          (this.mode === 'radio' && this.radioBuffer) ||
-          (this.pttHeld && this.micStream) ||
-          this.activePhrase
-      );
-    if (this.currentSounding) {
-      this.startTelemetryLoop();
-    } else {
-      this.currentHz = 0;
-      this.stopTelemetryLoop();
-      this.onTelemetry?.(0, 0);
+    if (this.wolfSynthStop) {
+      try {
+        this.wolfSynthStop();
+      } catch {
+        // Ignore
+      }
+      this.wolfSynthStop = null;
     }
+    this.currentWolf = false;
   }
 
-  private updateModelLayers() {
-    if (!this.ctx || !this.layer1DuckGain || !this.layer2Bus || !this.layer3Bus) return;
-    if (!this.isModelSystem()) {
-      this.stopAllModelVoices(true);
-      this.stopTelemetryLoop();
+  private playSynthWolfFallback() {
+    if (!this.ctx || !this.toneFilter) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const g = ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc2.type = 'triangle';
+    osc.frequency.setValueAtTime(520, t);
+    osc.frequency.exponentialRampToValueAtTime(1180, t + 0.35);
+    osc.frequency.exponentialRampToValueAtTime(920, t + 1.15);
+    osc.frequency.exponentialRampToValueAtTime(420, t + 2.05);
+
+    osc2.frequency.setValueAtTime(260, t);
+    osc2.frequency.exponentialRampToValueAtTime(590, t + 0.35);
+    osc2.frequency.exponentialRampToValueAtTime(210, t + 2.05);
+
+    lfo.frequency.setValueAtTime(7.5, t);
+    lfoGain.gain.setValueAtTime(16, t);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.65, t + 0.06);
+    g.gain.setValueAtTime(0.65, t + 1.45);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 2.15);
+
+    osc.connect(g);
+    osc2.connect(g);
+    g.connect(this.toneFilter);
+
+    this.currentWolf = true;
+    const cleanup = () => {
+      try {
+        osc.stop();
+        osc2.stop();
+        lfo.stop();
+        g.disconnect();
+      } catch {
+        // Ignore
+      }
+      if (this.wolfSynthStop === cleanup) {
+        this.wolfSynthStop = null;
+        this.currentWolf = false;
+        this.pushState();
+        this.emit();
+      }
+    };
+    this.wolfSynthStop = cleanup;
+    osc.onended = cleanup;
+
+    osc.start(t);
+    osc2.start(t);
+    lfo.start(t);
+    osc.stop(t + 2.18);
+    osc2.stop(t + 2.18);
+    lfo.stop(t + 2.18);
+    this.pushState();
+    this.emit();
+  }
+
+  public playWolfOneShot() {
+    if (!this.ctx || !this.toneFilter) return;
+    this.stopWolfOneShot();
+    const chosenBuf =
+      this.wolfBuffers.get(this.sguSystem === 'hazard_alpan' ? 'alpan' : 'hazard') ??
+      this.wolfBuffers.get('hazard') ??
+      this.wolfBuffers.get('alpan');
+
+    if (!chosenBuf) {
+      this.playSynthWolfFallback();
       return;
     }
 
-    // Layer 1: Continuous Primary Mode (WAIL, YELP, HILO, PULSAR)
-    const primaryKey =
-      this.powered && this.isPrimarySirenMode(this.mode) ? this.resolveModelKey('primary') : null;
-    if (primaryKey) {
-      this.layer1Voice = this.startLoopVoice(primaryKey, this.layer1DuckGain, 0.92, this.layer1Voice);
-    } else {
-      this.layer1Voice = this.stopLoopVoice(this.layer1Voice);
-    }
-
-    // Layer 2: PULSAR (continuous clip via PULSAR button or ~350ms hold on Hazard Alpan MAN)
-    let wolfActive = false;
-    if (this.powered && (this.pulsarHeld || this.manPulsarEngaged)) {
-      const pKey = this.resolveModelKey('pulsar');
-      if (pKey) {
-        this.layer2PulsarVoice = this.startLoopVoice(pKey, this.layer2Bus, 0.95, this.layer2PulsarVoice);
-      }
-    } else {
-      this.layer2PulsarVoice = this.stopLoopVoice(this.layer2PulsarVoice);
-    }
-
-    if (this.powered && this.manHeld && this.manStyle === 'wolf') {
-      wolfActive = true;
-    }
-    this.currentWolf = this.powered && wolfActive && !!this.wolfOneShot;
-
-    // Duck background WAIL/YELP/HILO cleanly when MAN, PULSAR, or WOLF works over it
-    const wolfPlaying = wolfActive || Boolean(this.wolfOneShot);
-    const manAudible = Boolean(this.manOsc && this.manEnvLevel > 0.03);
-    const manOverlayActive =
-      this.powered &&
-      ((this.manHeld && !(this.isPrimarySirenMode(this.mode) && this.manSiren === 'toggle')) ||
-        manAudible ||
-        this.manPulsarEngaged ||
-        wolfPlaying);
-    const overlayBusy =
-      manOverlayActive ||
-      this.pulsarHeld ||
-      this.hornHeld ||
-      (this.pttHeld && !!this.micStream) ||
-      this.activePhrase !== null;
-    const duckTarget = manOverlayActive ? 0.16 : this.duckingEnabled && overlayBusy ? 0.58 : 1.0;
-    const duckTau = manOverlayActive ? 0.014 : 0.045;
-    const t = this.ctx.currentTime;
-    this.layer1DuckGain.gain.setTargetAtTime(duckTarget, t, duckTau);
-    if (this.radioDuckGain) {
-      this.radioDuckGain.gain.setTargetAtTime(this.duckingEnabled && overlayBusy ? 0.58 : 1.0, t, 0.014);
-    }
-
-    this.updateModelSoundingState();
-  }
-
-  private startTelemetryLoop() {
-    if (this.telemetryTimer !== null || typeof window === 'undefined') return;
-    this.telemetryTimer = window.setInterval(() => {
-      if (!this.isModelSystem() || !this.powered) {
-        this.stopTelemetryLoop();
-        return;
-      }
-      const now = performance.now();
-      let hz = 0;
-      if (this.hornHeld) {
-        hz = this.sguSystem === 'k13' ? 780 : this.sguSystem === 'hazard_alpan' ? 690 : 870;
-      } else if (now < this.shortChirpUntil) {
-        const p = Math.min(1, Math.max(0, (now - this.shortChirpStart) / 550));
-        const tri = p < 0.36 ? p / 0.36 : 1 - (p - 0.36) / 0.64;
-        hz = Math.round(520 + tri * 600);
-      } else if (this.manOsc && this.manEnvLevel > 0.02) {
-        hz = Math.round(this.manFreqHz);
-      } else if (this.layer2PulsarVoice) {
-        hz = this.estimateVoiceHz(this.layer2PulsarVoice);
-      } else if (this.layer1Voice) {
-        hz = this.estimateVoiceHz(this.layer1Voice);
-      }
-      this.currentHz = hz;
-      this.onTelemetry?.(hz, this.getMeterLevel());
-      if (this.shortChirpUntil > 0 && now >= this.shortChirpUntil) {
-        this.shortChirpUntil = 0;
-        this.updateModelSoundingState();
-      }
-    }, 36);
-  }
-
-  private stopTelemetryLoop() {
-    if (this.telemetryTimer !== null && typeof window !== 'undefined') {
-      window.clearInterval(this.telemetryTimer);
-      this.telemetryTimer = null;
-    }
-  }
-
-  private playModelSwitchClick() {
-    if (!this.beepEnabled || !this.ctx || !this.masterGain) return;
-    const buf = this.modelBuffers.get('hazard/switch_click') || this.clickBuffer;
-    if (!buf) return;
-    const now = performance.now();
-    if (now - this.lastClickAt < 70) return;
-    this.lastClickAt = now;
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
+    const s = this.ctx.createBufferSource();
+    s.buffer = chosenBuf;
     const g = this.ctx.createGain();
-    g.gain.value = 0.24;
-    src.connect(g);
-    g.connect(this.masterGain);
-    src.start(0);
+    const t = this.ctx.currentTime;
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.95, t + 0.012);
+    s.connect(g);
+    g.connect(this.toneFilter);
+    this.currentWolf = true;
+    s.onended = () => {
+      try {
+        g.disconnect();
+      } catch {
+        // Ignore
+      }
+      if (this.wolfOneShot === s) {
+        this.wolfOneShot = null;
+        this.currentWolf = false;
+        this.pushState();
+        this.emit();
+      }
+    };
+    this.wolfOneShot = s;
+    s.start(t, 0);
+    this.pushState();
+    this.emit();
+  }
+
+  public async triggerWolfHotkey(): Promise<void> {
+    if (!this.powered) this.powered = true;
+    await this.ensureStarted();
+    if (this.currentWolf) {
+      this.stopWolfOneShot();
+      this.pushState();
+      this.emit();
+      return;
+    }
+    this.playWolfOneShot();
   }
 
   public setSguSystem(id: SguSystemId) {
-    const prevModel = this.isModelSystem();
     this.sguSystem = id;
-    const nextModel = this.isModelSystem();
-    this.clearManHoldPulsarTimer();
-    this.manPulsarEngaged = false;
-    if (prevModel && !nextModel) {
-      this.stopAllModelVoices(true);
-      this.stopTelemetryLoop();
-    } else if (!prevModel && nextModel) {
-      this.sendFn?.({
-        type: 'state',
-        s: { power: false, tone: 0, horn: false, mute: true, man: 'off', manHeld: false },
-      });
-    }
-    this.applySilverCharacter();
+    this.clearManHoldWolfTimer();
+    this.stopWolfOneShot();
+    this.stopHornWav(true);
+    this.stopSirenLoop(true);
     this.sendFn?.({ type: 'sgu', id });
     this.pushState();
   }
@@ -1814,11 +1228,16 @@ export class SirenAudioEngine {
   private pushManMelodyConfigToWorklet() {
     if (!this.sendFn) return;
     const isSweep = this.manConfig.presetId === 'standard';
+    const customRange =
+      this.manConfig.presetId !== 'standard' ||
+      this.manConfig.fMin !== DEFAULT_MAN_CONFIG.fMin ||
+      this.manConfig.fMax !== DEFAULT_MAN_CONFIG.fMax;
     const stepMs = Math.round(240 / Math.max(0.5, Math.min(2.5, this.manConfig.speed || 1)));
     this.sendFn({
       type: 'melodyConfig',
       fMin: this.manConfig.fMin,
       fMax: this.manConfig.fMax,
+      customRange,
       speed: this.manConfig.speed,
       notes: this.manConfig.steps,
       stepMs,
@@ -1828,12 +1247,12 @@ export class SirenAudioEngine {
   }
 
   public setManConfig(cfg: ManPresetConfig) {
-    const fMin = Math.round(Math.max(300, Math.min(2200, cfg.fMin || 505)));
-    const fMax = Math.round(Math.max(fMin + 40, Math.min(2500, cfg.fMax || 1785)));
+    const fMin = Math.round(Math.max(300, Math.min(2000, cfg.fMin || DEFAULT_MAN_CONFIG.fMin)));
+    const fMax = Math.round(Math.max(fMin + 40, Math.min(2400, cfg.fMax || DEFAULT_MAN_CONFIG.fMax)));
     const speed = Math.max(0.5, Math.min(2.5, Number(cfg.speed) || 1));
     const rawSteps = Array.isArray(cfg.steps) ? cfg.steps : [fMin, fMax];
     const cleanSteps = rawSteps
-      .map((s) => Math.round(Math.max(300, Math.min(2500, Number(s) || fMin))))
+      .map((s) => Math.round(Math.max(300, Math.min(2400, Number(s) || fMin))))
       .slice(0, 8);
     if (cleanSteps.length < 2) {
       cleanSteps.splice(0, cleanSteps.length, fMin, fMax);
@@ -1847,48 +1266,28 @@ export class SirenAudioEngine {
       steps: cleanSteps,
       transition: cfg.transition === 'step' ? 'step' : 'glide',
     };
-    this.manStepIdx = 0;
-    this.manStepElapsed = 0;
     this.pushManMelodyConfigToWorklet();
-
-    if (this.manConfig.presetId !== 'standard' && this.manPulsarEngaged) {
-      this.clearManHoldPulsarTimer();
-      this.manPulsarEngaged = false;
-      this.pushState();
-      this.emit();
-    }
   }
 
   public setDuckingEnabled(on: boolean) {
     this.duckingEnabled = on;
-    this.pushState();
-  }
-
-  public setK13SelectedMode(mode: SirenMode) {
-    this.k13SelectedMode = mode;
+    this.sendFn?.({ type: 'ducking', enabled: on });
     this.pushState();
   }
 
   public setSilverSpeaker(speaker: SilverSpeaker) {
     this.silverSpeaker = speaker;
-    this.applySilverCharacter();
-    this.sendFn?.({ type: 'silverOpts', speaker });
-  }
-
-  public setSilverAnalog(analog: boolean) {
-    this.silverAnalog = analog;
-    this.sendFn?.({ type: 'silverOpts', analog });
-  }
-
-  public setSilverPower(powerLevel: number) {
-    this.silverPower = Math.max(0, Math.min(100, powerLevel));
-    this.applySilverCharacter();
-    this.sendFn?.({ type: 'silverOpts', powerLevel: this.silverPower });
+    this.applySpeakerProfile();
   }
 
   public setHazardManSharp(sharp: boolean) {
     this.hazardManSharp = Boolean(sharp);
     this.sendFn?.({ type: 'hazardManMode', sharp: this.hazardManSharp });
+  }
+
+  public setManResponse(mode: 'sharp' | 'smooth') {
+    this.manResponse = mode === 'smooth' ? 'smooth' : 'sharp';
+    this.sendFn?.({ type: 'manResponse', mode: this.manResponse });
   }
 
   public async ensureAudioBus(): Promise<{ ctx: AudioContext; destination: AudioNode } | null> {
@@ -1902,73 +1301,15 @@ export class SirenAudioEngine {
 
   public async triggerShort(): Promise<void> {
     if (!this.powered) this.powered = true;
-    const fireShort = () => {
-      const buf = this.modelBuffers.get('k13/short');
-      if (buf && this.ctx && this.layer3Bus) {
-        const t = this.ctx.currentTime;
-        if (this.activeShortVoice) {
-          const prev = this.activeShortVoice;
-          this.activeShortVoice = null;
-          try {
-            prev.gain.gain.cancelScheduledValues(t);
-            prev.gain.gain.setValueAtTime(Math.max(0.0001, prev.gain.gain.value), t);
-            prev.gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.014);
-            prev.src.stop(t + 0.02);
-          } catch {
-            // Ignore
-          }
-        }
-        const src = this.ctx.createBufferSource();
-        src.buffer = buf;
-        const g = this.ctx.createGain();
-        g.gain.setValueAtTime(0.001, t);
-        g.gain.linearRampToValueAtTime(0.92, t + 0.008);
-        src.connect(g);
-        g.connect(this.layer3Bus);
-        const voice: ActiveHornVoice = { src, gain: g, startAt: t };
-        this.activeShortVoice = voice;
-        src.onended = () => {
-          if (this.activeShortVoice === voice) {
-            this.activeShortVoice = null;
-          }
-          try {
-            src.disconnect();
-            g.disconnect();
-          } catch {
-            // Ignore
-          }
-        };
-        src.start(t, Math.min(0.009, buf.duration * 0.08));
-        const now = performance.now();
-        this.shortChirpStart = now;
-        this.shortChirpUntil = now + buf.duration * 1000;
-        this.updateModelSoundingState();
-      }
-    };
-
-    if (this.isModelSystem() && this.ctx && this.ctx.state === 'running' && this.modelBuffers.has('k13/short')) {
-      fireShort();
-      this.pushState();
-      this.emit();
-      return;
-    }
-
-    if (!this.isModelSystem() && this.ready && this.sendFn && this.ctx && this.ctx.state === 'running') {
+    if (this.ready && this.sendFn && this.ctx && this.ctx.state === 'running') {
       this.sendFn({ type: 'short' });
       this.pushState();
       this.emit();
       return;
     }
-
     this.pushState();
     this.emit();
     await this.ensureStarted();
-    if (this.isModelSystem()) {
-      fireShort();
-      this.pushState();
-      this.emit();
-      return;
-    }
     this.sendFn?.({ type: 'short' });
     this.pushState();
     this.emit();
@@ -1997,10 +1338,10 @@ export class SirenAudioEngine {
       return TONE_CODE.phaser;
     }
     if (this.altActive) {
-      if (this.mode === 'hilo') return TONE_CODE.wail;
-      if (this.mode === 'yelp') return TONE_CODE.phaser;
+      if (this.mode === 'hilo') return TONE_CODE.yelp;
       if (this.mode === 'wail') return TONE_CODE.yelp;
-      if (this.mode === 'phaser') return TONE_CODE.yelp;
+      if (this.mode === 'yelp') return TONE_CODE.phaser;
+      if (this.mode === 'phaser') return TONE_CODE.phaser;
       if (this.mode === 'melody') return TONE_CODE.yelp;
     }
     return TONE_CODE[this.mode] || 0;
@@ -2014,75 +1355,103 @@ export class SirenAudioEngine {
     if (!this.powered) return 'off';
     if (this.pulsarHeld) return 'pulsar';
     if (this.mode === 'pa') return 'pa';
-    if (this.isPrimarySirenMode(this.mode) && this.manSiren === 'toggle') {
+    if (this.sguSystem === 'hazard' && this.mode === 'phaser') {
+      return 'wolf';
+    }
+    if (this.isPrimarySirenMode(this.mode)) {
       return 'off';
     }
     return this.manStyle === 'wolf' ? 'wolf' : 'manual';
   }
 
   private pushState() {
-    if (this.ready && this.sendFn) {
-      if (this.isModelSystem()) {
-        // Keep worklet silent when parametric model engine handles Hazard / Silver / K-13
-        this.sendFn({
-          type: 'state',
-          s: {
-            power: false,
-            tone: 0,
-            selectedTone: 1,
-            horn: false,
-            mute: true,
-            man: 'off',
-            manHeld: false,
-          },
-        });
-      } else {
-        const role = this.getManRole();
-        const mute = this.pttHeld && !!this.micStream;
-        this.sendFn({
-          type: 'state',
-          s: {
-            power: this.powered,
-            tone: this.getEffectiveTone(),
-            selectedTone: TONE_CODE[this.k13SelectedMode] || 1,
-            horn: this.hornHeld,
-            mute,
-            man: role === 'wolf' ? 'off' : role,
-            manHeld: this.manHeld || this.pulsarHeld,
-          },
-        });
+    const muteMic = this.pttHeld && !!this.micStream;
+    const wolfPlaying = this.currentWolf;
+    const effTone = wolfPlaying ? 0 : this.getEffectiveTone();
+    const toneName =
+      effTone === 1
+        ? 'wail'
+        : effTone === 2
+        ? 'yelp'
+        : effTone === 3
+        ? 'hilo'
+        : effTone === 4
+        ? 'phaser'
+        : effTone === 5
+        ? 'melody'
+        : null;
+
+    const wantHornWav = this.powered && this.hornHeld && !muteMic;
+    if (wantHornWav) {
+      if (!this.hornWavPlaying && this.ready) {
+        this.startHornWav();
       }
+    } else if (this.hornWavPlaying) {
+      this.stopHornWav(false);
     }
 
-    if (this.isModelSystem()) {
-      this.updateModelLayers();
-      const muteMic = this.pttHeld && !!this.micStream;
-      if (this.ctx && this.radioGate) {
-        // Layer 4 RADIO: NEVER killed when HORN / MAN / PTT is pressed!
-        this.ramp(this.radioGate.gain, this.powered && this.mode === 'radio' ? 1 : 0, 0.05);
-      }
-      if (this.ctx && this.micGate) {
-        this.ramp(this.micGate.gain, muteMic ? 1 : 0, 0.01);
-      }
-      if (this.mode === 'radio' && this.powered) this.ensureRadio();
-      else this.stopRadio();
-      return;
+    const desiredLoopKey =
+      this.powered && !muteMic && !wolfPlaying && toneName
+        ? SIREN_CLEAN_KEYS[`${this.sguSystem}:${toneName}`] ?? null
+        : null;
+    const usingRealSirenLoop =
+      Boolean(desiredLoopKey && this.sirenLoopBuffers.has(desiredLoopKey)) &&
+      this.ensureSirenLoop(desiredLoopKey!);
+
+    if (usingRealSirenLoop && this.ctx && this.sirenLoopGain) {
+      // HORN has absolute hardware priority over active siren (fixes muffled HORN over WAIL/YELP/HI-LO)
+      const targetGain = this.hornHeld
+        ? 0
+        : this.duckingEnabled && (this.manHeld || this.pulsarHeld || !!this.activePhrase)
+        ? 0.22
+        : 0.86;
+      const rampSec = this.hornHeld ? 0.004 : 0.018;
+      this.ramp(this.sirenLoopGain.gain, targetGain, rampSec);
+    } else if (this.sirenLoopSrc) {
+      this.stopSirenLoop(false);
+    }
+
+    if (this.ready && this.sendFn) {
+      const role = this.getManRole();
+      const toneVal = usingRealSirenLoop ? 0 : effTone;
+      const manVal =
+        role === 'wolf' || this.wolfBypassUntilRelease ? 'off' : role;
+      this.sendFn({
+        type: 'state',
+        s: {
+          power: this.powered,
+          tone: toneVal,
+          selectedTone: 1,
+          horn: this.hornHeld && !this.hornWavPlaying,
+          hornDuck: this.hornHeld,
+          mute: muteMic,
+          man: manVal,
+          manSeq: this.manTapSeq,
+          manHeld:
+            (this.manHeld && !this.wolfBypassUntilRelease && role !== 'wolf') ||
+            this.pulsarHeld,
+        },
+      });
     }
 
     const role = this.getManRole();
-    const mute = this.pttHeld && !!this.micStream;
     const manSounds = (this.manHeld || this.pulsarHeld) && role !== 'off';
+
     if (this.ctx && this.radioGate) {
-      this.ramp(
-        this.radioGate.gain,
-        this.powered && this.mode === 'radio' && !mute && !this.hornHeld && !manSounds
-          ? 1
-          : 0,
-        0.06
-      );
+      const radioOn = this.powered && this.mode === 'radio';
+      this.ramp(this.radioGate.gain, radioOn ? 1 : 0, 0.05);
+    }
+    if (this.ctx && this.radioDuckGain) {
+      const duckVal =
+        this.hornHeld || manSounds || muteMic || wolfPlaying
+          ? this.duckingEnabled
+            ? 0.22
+            : 0.14
+          : 1.0;
+      this.ramp(this.radioDuckGain.gain, duckVal, 0.03);
     }
     if (this.ctx && this.micGate) {
-      this.ramp(this.micGate.gain, mute ? 1 : 0, 0.01);
+      this.ramp(this.micGate.gain, muteMic ? 1 : 0, 0.01);
     }
     if (this.mode === 'radio' && this.powered) this.ensureRadio();
     else this.stopRadio();
@@ -2097,10 +1466,6 @@ export class SirenAudioEngine {
   }
 
   public playClick(strong = false): void {
-    if (this.isModelSystem() && this.modelBuffers.has('hazard/switch_click')) {
-      this.playModelSwitchClick();
-      return;
-    }
     if (!this.beepEnabled || !this.ctx || !this.masterGain || !this.clickBuffer) return;
     const now = performance.now();
     if (now - this.lastClickAt < 75) return;
@@ -2108,7 +1473,7 @@ export class SirenAudioEngine {
     const src = this.ctx.createBufferSource();
     src.buffer = this.clickBuffer;
     const g = this.ctx.createGain();
-    g.gain.value = strong ? 0.14 : 0.08;
+    g.gain.value = strong ? 0.16 : 0.09;
     src.connect(g);
     g.connect(this.masterGain);
     src.start(0);
@@ -2122,9 +1487,15 @@ export class SirenAudioEngine {
         window.clearTimeout(this.hornReleaseTimer);
         this.hornReleaseTimer = null;
       }
-      this.clearManHoldPulsarTimer();
-      this.manPulsarEngaged = false;
-      this.shortChirpUntil = 0;
+      if (this.manReleaseTimer !== null) {
+        window.clearTimeout(this.manReleaseTimer);
+        this.manReleaseTimer = null;
+      }
+      this.clearManHoldWolfTimer();
+      this.stopWolfOneShot();
+      this.stopHornWav(true);
+      this.stopSirenLoop(true);
+      this.wolfBypassUntilRelease = false;
       this.hornHeld = false;
       this.manHeld = false;
       this.pulsarHeld = false;
@@ -2132,8 +1503,6 @@ export class SirenAudioEngine {
       this.pttHeld = false;
       this.mode = 'standby';
       this.stopPhrase(true);
-      this.stopAllModelVoices();
-      this.sendFn?.({ type: 'wolfStop' });
     }
     this.emit();
     await this.ensureStarted();
@@ -2153,6 +1522,10 @@ export class SirenAudioEngine {
     }
     this.mode = nextMode;
     this.altActive = false;
+    this.clearManHoldWolfTimer();
+    if (nextMode !== 'phaser') {
+      this.stopWolfOneShot();
+    }
     if (this.ready && this.ctx && this.ctx.state === 'running') {
       this.playClick(false);
       this.pushState();
@@ -2167,191 +1540,115 @@ export class SirenAudioEngine {
     this.emit();
   }
 
-  private scheduleHoldToPulsarIfApplicable() {
-    this.clearManHoldPulsarTimer();
-    const shouldAutoPulsar =
-      this.sguSystem === 'hazard_alpan' &&
-      this.manConfig.presetId === 'standard' &&
-      this.manStyle !== 'wolf' &&
-      !(this.isPrimarySirenMode(this.mode) && this.manSiren === 'toggle');
-    if (!shouldAutoPulsar || typeof window === 'undefined') return;
-
-    this.manHoldPulsarTimer = window.setTimeout(() => {
-      this.manHoldPulsarTimer = null;
-      if (
-        this.manHeld &&
-        this.powered &&
-        this.sguSystem === 'hazard_alpan' &&
-        this.manConfig.presetId === 'standard' &&
-        this.manStyle !== 'wolf' &&
-        !(this.isPrimarySirenMode(this.mode) && this.manSiren === 'toggle')
-      ) {
-        this.manPulsarEngaged = true;
-        this.manEnvLevel = 0;
-        if (this.ctx && this.manGain) {
-          const t = this.ctx.currentTime;
-          this.manGain.gain.cancelScheduledValues(t);
-          this.manGain.gain.setValueAtTime(Math.max(0.0001, this.manGain.gain.value), t);
-          this.manGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.015);
-        }
-        this.pushState();
-        this.emit();
-      }
-    }, 350);
-  }
-
   public async pressMan(): Promise<void> {
     if (!this.powered) this.powered = true;
-
+    const hadPendingRelease = this.manReleaseTimer !== null;
+    if (this.manReleaseTimer !== null) {
+      window.clearTimeout(this.manReleaseTimer);
+      this.manReleaseTimer = null;
+    }
     const wasHeld = this.manHeld;
+    this.manPressAt = performance.now();
     this.manHeld = true;
+    if (!wasHeld || hadPendingRelease) {
+      this.manTapSeq++;
+    }
+    this.wolfBypassUntilRelease = false;
 
-    if (this.isModelSystem()) {
-      if (this.isPrimarySirenMode(this.mode) && this.manSiren === 'toggle') {
-        this.altActive = !this.altActive;
-        this.pushState();
-        this.emit();
-        await this.ensureStarted();
-        this.pushState();
-        this.emit();
-        return;
-      }
-      if (this.manStyle === 'wolf') {
-        const wolfKey = this.sguSystem === 'hazard_alpan' ? 'alpan/wolf' : 'hazard/wolf';
-        const playWolf = () => {
-          const wolfBuf =
-            this.modelBuffers.get(wolfKey) ??
-            this.modelBuffers.get('hazard/wolf') ??
-            this.wolfAudioBuf;
-          if (this.manHeld && wolfBuf && this.ctx && this.layer2Bus) {
-            if (this.wolfOneShot) {
-              try {
-                this.wolfOneShot.stop();
-              } catch {
-                // Ignore
-              }
-            }
-            const s = this.ctx.createBufferSource();
-            s.buffer = wolfBuf;
-            const g = this.ctx.createGain();
-            const t = this.ctx.currentTime;
-            g.gain.setValueAtTime(0.001, t);
-            g.gain.linearRampToValueAtTime(0.95, t + 0.008);
-            s.connect(g);
-            g.connect(this.layer2Bus);
-            s.onended = () => {
-              try {
-                g.disconnect();
-              } catch {
-                // Ignore
-              }
-              if (this.wolfOneShot === s) {
-                this.wolfOneShot = null;
-                this.currentWolf = false;
-                this.updateModelLayers();
-                this.emit();
-              }
-            };
-            this.wolfOneShot = s;
-            s.start(t, 0);
-          }
-        };
-
-        if (
-          !wasHeld &&
-          this.ctx &&
-          this.ctx.state === 'running' &&
-          (this.modelBuffers.has(wolfKey) || this.modelBuffers.has('hazard/wolf') || this.wolfAudioBuf)
-        ) {
-          playWolf();
-          this.pushState();
-          this.emit();
-          return;
-        }
-        this.pushState();
-        this.emit();
-        await this.ensureStarted();
-        if (!wasHeld) playWolf();
-        this.pushState();
-        this.emit();
-        return;
-      }
-
+    // Hazard 7007 in PULSAR mode: short tap restarts PULSAR, hold >=260ms triggers WOLF
+    if (this.sguSystem === 'hazard' && this.mode === 'phaser') {
       if (!wasHeld) {
-        this.manPulsarEngaged = false;
-        this.scheduleHoldToPulsarIfApplicable();
-      }
-
-      // Synchronous instant trigger when engine is warm so rapid taps never drop or lag!
-      if (this.ctx && this.ctx.state === 'running') {
-        this.ensureManLoopPlaying(!wasHeld);
-        this.pushState();
-        this.emit();
-        return;
+        this.sendFn?.({ type: 'restartCycle' });
+        this.clearManHoldWolfTimer();
+        if (typeof window !== 'undefined') {
+          this.manHoldWolfTimer = window.setTimeout(() => {
+            this.manHoldWolfTimer = null;
+            if (this.manHeld && this.powered && this.sguSystem === 'hazard' && this.mode === 'phaser') {
+              this.playWolfOneShot();
+            }
+          }, 260);
+        }
       }
       this.pushState();
       this.emit();
       await this.ensureStarted();
-      if (this.manHeld) {
-        this.ensureManLoopPlaying(!wasHeld);
+      return;
+    }
+
+    // Primary siren mode (WAIL / YELP / HILO / PULSAR) + MAN button
+    if (this.isPrimarySirenMode(this.mode)) {
+      if (this.manSiren === 'toggle') {
+        this.altActive = !this.altActive;
+      } else {
+        this.altActive = true;
       }
+      this.pushState();
+      this.emit();
+      await this.ensureStarted();
       this.pushState();
       this.emit();
       return;
     }
 
-    if (this.isPrimarySirenMode(this.mode) && this.manSiren === 'toggle') {
-      this.altActive = !this.altActive;
+    // STANDBY / PA / RADIO + MAN: either explicit WOLF mode or Manual Siren sweep
+    const role = this.getManRole();
+    if (role === 'wolf' && !wasHeld && !this.pttHeld) {
       this.pushState();
       this.emit();
-      if (this.ready && this.ctx && this.ctx.state === 'running') {
-        return;
-      }
       await this.ensureStarted();
-      this.pushState();
-      this.emit();
+      if (this.manHeld && !this.pttHeld) {
+        this.playWolfOneShot();
+      }
       return;
     }
 
     this.pushState();
     this.emit();
     if (this.ready && this.ctx && this.ctx.state === 'running') {
-      const role = this.getManRole();
-      if (this.manHeld && role === 'wolf' && !wasHeld && !this.pttHeld) {
-        this.sendFn?.({ type: 'wolf' });
-      }
       return;
     }
     await this.ensureStarted();
-    const role = this.getManRole();
-    if (this.manHeld && role === 'wolf' && !wasHeld && !this.pttHeld) {
-      this.sendFn?.({ type: 'wolf' });
-    }
     this.pushState();
     this.emit();
   }
 
   public releaseMan(): void {
     if (!this.manHeld) return;
-    this.manHeld = false;
-    this.clearManHoldPulsarTimer();
-    if (this.isModelSystem()) {
-      if (this.manPulsarEngaged) {
-        this.manPulsarEngaged = false;
-        this.manFreqHz = this.getManBounds().fFloor;
-        this.manDir = 1;
+    if (this.manReleaseTimer !== null) {
+      window.clearTimeout(this.manReleaseTimer);
+      this.manReleaseTimer = null;
+    }
+
+    const finalizeRelease = () => {
+      this.manHeld = false;
+      this.clearManHoldWolfTimer();
+      this.wolfBypassUntilRelease = false;
+      if (this.currentWolf && this.sguSystem === 'hazard' && this.mode === 'phaser') {
+        this.stopWolfOneShot();
       }
-      this.manReleaseMs = performance.now();
-      this.startManPhysicsLoop();
+      if (this.isPrimarySirenMode(this.mode) && this.manSiren === 'hold') {
+        this.altActive = false;
+      }
       this.pushState();
       this.emit();
+    };
+
+    const elapsed = performance.now() - this.manPressAt;
+    const minManualPulseMs = this.manResponse === 'sharp' ? 22 : 45;
+    if (
+      !this.isPrimarySirenMode(this.mode) &&
+      this.getManRole() === 'manual' &&
+      elapsed < minManualPulseMs &&
+      typeof window !== 'undefined'
+    ) {
+      this.manReleaseTimer = window.setTimeout(() => {
+        this.manReleaseTimer = null;
+        finalizeRelease();
+      }, minManualPulseMs - elapsed);
       return;
     }
-    if (this.isPrimarySirenMode(this.mode) && this.manSiren === 'hold') {
-      this.altActive = false;
-    }
-    this.pushState();
-    this.emit();
+
+    finalizeRelease();
   }
 
   public async pressHorn(): Promise<void> {
@@ -2362,27 +1659,6 @@ export class SirenAudioEngine {
     }
     this.hornPressAt = performance.now();
     this.hornHeld = true;
-
-    if (this.isModelSystem()) {
-      const hKey = this.resolveModelKey('horn');
-      if (this.ctx && this.ctx.state === 'running' && hKey && this.modelBuffers.has(hKey)) {
-        this.triggerModelHornNow();
-        this.pushState();
-        this.emit();
-        return;
-      }
-      this.pushState();
-      this.emit();
-      await this.ensureStarted();
-      if (this.hornHeld) {
-        this.triggerModelHornNow();
-      }
-      this.pushState();
-      this.emit();
-      return;
-    }
-
-    this.sendFn?.({ type: 'hornTap' });
     this.pushState();
     this.emit();
     if (this.ready && this.ctx && this.ctx.state === 'running') {
@@ -2395,15 +1671,8 @@ export class SirenAudioEngine {
 
   public releaseHorn(): void {
     if (!this.hornHeld) return;
-    if (this.isModelSystem()) {
-      this.hornHeld = false;
-      this.releaseModelHornNow();
-      this.pushState();
-      this.emit();
-      return;
-    }
     const elapsed = performance.now() - this.hornPressAt;
-    const minPulseMs = 30;
+    const minPulseMs = 60;
     if (elapsed < minPulseMs) {
       if (this.hornReleaseTimer !== null) {
         window.clearTimeout(this.hornReleaseTimer);
@@ -2456,11 +1725,9 @@ export class SirenAudioEngine {
           this.lastMicError = 'Браузер не поддерживает запись с микрофона в текущем окне.';
           return false;
         }
-        // Switch iOS AudioSession to play-and-record BEFORE opening mic so speaker + mic both work
         this.micSessionActive = true;
         this.syncAudioSession('play-and-record');
 
-        // Call getUserMedia IMMEDIATELY while user gesture is still active (never after async WAV loading)
         let stream: MediaStream;
         try {
           stream = await navigator.mediaDevices.getUserMedia({
@@ -2666,7 +1933,7 @@ export class SirenAudioEngine {
     if (inline?.phrasesBase64?.[id]) {
       ab = base64ToArrayBuffer(inline.phrasesBase64[id]);
     } else {
-      const res = await fetch(`sounds/phrases/${id}.mp3`);
+      const res = await fetch(`sounds/phrases/${id}.mp3`, { headers: getAuthHeaders() });
       if (!res.ok) return null;
       ab = await res.arrayBuffer();
     }
@@ -2760,19 +2027,23 @@ export class SirenAudioEngine {
     this.altActive = false;
     this.manHeld = false;
     this.pulsarHeld = false;
-    this.clearManHoldPulsarTimer();
-    this.manPulsarEngaged = false;
-    this.shortChirpUntil = 0;
+    this.clearManHoldWolfTimer();
+    this.stopWolfOneShot();
+    this.stopHornWav(true);
+    this.stopSirenLoop(true);
+    this.wolfBypassUntilRelease = false;
     if (this.hornReleaseTimer !== null) {
       window.clearTimeout(this.hornReleaseTimer);
       this.hornReleaseTimer = null;
+    }
+    if (this.manReleaseTimer !== null) {
+      window.clearTimeout(this.manReleaseTimer);
+      this.manReleaseTimer = null;
     }
     this.hornHeld = false;
     this.wantPtt = false;
     this.pttHeld = false;
     this.stopPhrase(true);
-    this.stopAllModelVoices(true);
-    this.sendFn?.({ type: 'wolfStop' });
     this.sendFn?.({ type: 'reset' });
     this.pushState();
     this.emit();
@@ -2858,10 +2129,15 @@ export class SirenAudioEngine {
       mode: this.mode,
       altActive: this.altActive,
       hz: this.powered ? this.currentHz : 0,
-      hornActive: this.currentHorn,
+      hornActive: this.currentHorn || this.hornWavPlaying,
       wolfActive: this.currentWolf,
-      pulsarActive: this.powered && (this.pulsarHeld || this.manPulsarEngaged),
-      sounding: this.powered && this.currentSounding,
+      pulsarActive: this.powered && this.pulsarHeld,
+      sounding:
+        this.powered &&
+        (this.currentSounding ||
+          this.currentWolf ||
+          this.hornWavPlaying ||
+          Boolean(this.sirenLoopSrc && this.sirenLoopKey)),
       loadedCount: this.loadedCount,
       totalCount: this.totalCount,
       audioState: this.ctx ? (this.ctx.state as EngineSnapshot['audioState']) : 'uninitialized',

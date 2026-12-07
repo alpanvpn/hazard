@@ -1,7 +1,14 @@
 import React, { useState } from 'react';
 import { Settings } from 'lucide-react';
 import type { SirenMode } from '../audio/sirenEngine';
-import { FlagId, RegionFlags, SITE_URL, TELEGRAM_CHANNEL_URL } from './RegionFlags';
+import {
+  FlagId,
+  RegionFlags,
+  SguWatermarkOverlay,
+  SITE_URL,
+  TELEGRAM_CHANNEL_URL,
+  TelegramIcon,
+} from './RegionFlags';
 import { RotaryKnob } from './RotaryKnob';
 
 const ALPAN_REL_SRC = 'assets/aistudio/IMG_0367_54048fff.PNG';
@@ -22,6 +29,7 @@ interface HazardAlpanConsoleProps {
   manPressed: boolean;
   hornPressed: boolean;
   hornActive: boolean;
+  pulsarPressed: boolean;
   pttPressed: boolean;
   flags: FlagId[];
   onVolumeChange: (v: number) => void;
@@ -31,6 +39,8 @@ interface HazardAlpanConsoleProps {
   onManUp: (e: React.PointerEvent<HTMLButtonElement>) => void;
   onHornDown: (e: React.PointerEvent<HTMLButtonElement>) => void;
   onHornUp: (e: React.PointerEvent<HTMLButtonElement>) => void;
+  onPulsarDown: (e: React.PointerEvent<HTMLButtonElement>) => void;
+  onPulsarUp: (e: React.PointerEvent<HTMLButtonElement>) => void;
   onPttDown: (e: React.PointerEvent<HTMLButtonElement>) => void;
   onPttUp: (e: React.PointerEvent<HTMLButtonElement>) => void;
   onOpenSettings: () => void;
@@ -115,6 +125,7 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
   manPressed,
   hornPressed,
   hornActive,
+  pulsarPressed,
   pttPressed,
   flags,
   onVolumeChange,
@@ -124,6 +135,8 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
   onManUp,
   onHornDown,
   onHornUp,
+  onPulsarDown,
+  onPulsarUp,
   onPttDown,
   onPttUp,
   onOpenSettings,
@@ -157,14 +170,15 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
   };
 
   const hornLit = hornPressed || hornActive;
+  const pulsarLit = pulsarPressed || (powered && pulsarActive);
   const manLit =
-    manPressed || (powered && (altActive || wolfActive || pulsarActive));
+    manPressed || (powered && (altActive || wolfActive));
 
   const hudModeLabel = !powered
     ? 'ВЫКЛЮЧЕНО'
     : hornLit
     ? 'HORN'
-    : pulsarActive
+    : pulsarLit
     ? 'PULSAR'
     : wolfActive
     ? 'ВОЛК · WOLF'
@@ -183,22 +197,20 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
     : `РЕЖИМ ${MODE_TEXT[mode]}`;
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-4">
       {/* Compact HUD Strip for status, MAN/WOLF switch, Radio pick, and Settings */}
-      <div className="alpan-hud-bar max-w-[340px] mx-auto">
+      <div className="alpan-hud-bar max-w-[384px] mx-auto">
         <div className="flex items-center gap-2 min-w-0">
           <span
-            className={`w-2 h-2 rounded-full shrink-0 ${
-              sounding || hornLit || pulsarActive || wolfActive
-                ? 'bg-[#ef4444] shadow-[0_0_8px_#ef4444]'
-                : powered
-                ? 'bg-[#22c55e] shadow-[0_0_7px_#22c55e]'
+            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+              sounding || hornLit || pulsarLit || wolfActive || powered
+                ? 'bg-[var(--acc)]'
                 : 'bg-white/25'
             }`}
             aria-hidden="true"
           />
-          <span className="font-mono text-xs font-extrabold tracking-wider text-white whitespace-nowrap">
-            HAZARD 7007
+          <span className="font-hardware text-[12px] text-white whitespace-nowrap">
+            HAZARD ALPAN
           </span>
         </div>
 
@@ -210,37 +222,38 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
               ? 'Выбрать трек RADIO'
               : 'Переключить режим MAN (Волк / Сирена)'
           }
-          className="px-2.5 py-1 rounded-md border border-[#ef4444]/40 bg-[#ef4444]/12 hover:bg-[#ef4444]/20 text-[11px] font-extrabold tracking-wider text-[#fca5a5] truncate max-w-[148px] cursor-pointer active:scale-95 transition-transform"
+          className="px-3 py-1 rounded-full border border-[var(--acc-border)] bg-[var(--acc-soft)] hover:bg-white/10 text-[11px] font-medium tracking-[0.04em] text-[var(--acc)] truncate max-w-[148px] cursor-pointer active:scale-95 transition-transform"
         >
           {mode === 'radio' && radioName ? `RADIO · ${radioName}` : hudModeLabel}
         </button>
 
         <div className="flex items-center gap-2 shrink-0">
-          <span className="mono-nums text-[11px] font-extrabold text-white/85">
+          <span className="mono-nums text-xs font-medium text-[var(--dim)]">
             {powered ? `${Math.round(volume * 100)}%` : 'OFF'}
           </span>
           <button
             type="button"
             onClick={onOpenSettings}
             aria-label="Открыть настройки"
-            className="w-7 h-7 rounded-lg border border-white/15 bg-white/5 text-white/80 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
+            className="w-7 h-7 rounded-full border border-white/12 bg-white/[0.04] text-[var(--dim)] hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
           >
             <Settings className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      {/* Exact PNG Hardware Unit with Working Interactive Controls */}
-      <div className="relative w-full max-w-[318px] mx-auto aspect-[760/1480] overflow-hidden select-none drop-shadow-[0_20px_36px_rgba(0,0,0,0.85)]">
-        <div
-          className="absolute"
-          style={{
-            left: '-17.3684%',
-            top: '-0.2703%',
-            width: '134.7368%',
-            height: '103.7838%',
-          }}
-        >
+      {/* Exact PNG Hardware Unit — Larger Mobile Viewport Fit */}
+      <div className="relative w-full max-w-[376px] sm:max-w-[392px] mx-auto pb-9 select-none">
+        <div className="relative w-full aspect-[760/1480] overflow-hidden drop-shadow-[0_20px_36px_rgba(0,0,0,0.85)]">
+          <div
+            className="absolute"
+            style={{
+              left: '-17.3684%',
+              top: '-0.2703%',
+              width: '134.7368%',
+              height: '103.7838%',
+            }}
+          >
           <img
             src={imgSrc}
             alt="Пульт HAZARD ALPAN 7007"
@@ -265,11 +278,19 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
             className={`alpan-png-ptt no-select ${pttPressed ? 'lit' : ''}`}
           />
 
-          {/* 2. Power LED (next to OFF/VOL) */}
+          {/* 2. Power LED + Click Hitbox (next to OFF/VOL) */}
           <span
             style={{ left: '56.03%', top: '19.60%', width: '2.9%' }}
             className={`alpan-png-led ${powered ? 'lit' : 'dim'}`}
             aria-hidden="true"
+          />
+          <button
+            type="button"
+            onClick={() => onVolumeChange(powered ? 0 : 1)}
+            aria-label={powered ? 'Выключить питание' : 'Включить питание'}
+            aria-pressed={powered}
+            style={{ left: '47.5%', top: '16.5%', width: '10.0%', height: '11.5%' }}
+            className="alpan-png-hit no-select"
           />
 
           {/* 3. Top Rotating OFF/VOL Knob */}
@@ -303,7 +324,7 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
             onContextMenu={(e) => e.preventDefault()}
             aria-label="Кнопка MAN"
             aria-pressed={manLit}
-            style={{ left: '18.2%', top: '47.2%', width: '13.4%', height: '8.1%' }}
+            style={{ left: '19.3%', top: '47.5%', width: '11.1%', height: '7.2%' }}
             className={`alpan-png-key no-select ${manLit ? 'man-lit' : ''} ${
               manPressed ? 'pressed' : ''
             }`}
@@ -319,7 +340,7 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
             onContextMenu={(e) => e.preventDefault()}
             aria-label="Кнопка HORN"
             aria-pressed={hornLit}
-            style={{ left: '18.0%', top: '62.4%', width: '13.6%', height: '8.3%' }}
+            style={{ left: '19.4%', top: '62.7%', width: '11.1%', height: '7.1%' }}
             className={`alpan-png-key no-select ${hornLit ? 'horn-lit' : ''} ${
               hornPressed ? 'pressed' : ''
             }`}
@@ -377,38 +398,62 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
               displayText={MODE_TEXT[mode]}
             />
           </div>
-          {/* 8. Site Link & Telegram @alpanhazard printed cleanly on bottom-right of SGU chassis */}
-          <div
-            className="absolute z-20 flex flex-col items-end text-right gap-[2px] pointer-events-auto"
-            style={{
-              right: '15.4%',
-              top: '76.2%',
-              maxWidth: '25.5%',
-            }}
-          >
-            <a
-              href={SITE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-sans text-[7.2px] sm:text-[7.8px] font-bold leading-tight tracking-[-0.02em] text-[#fca5a5] hover:text-white hover:underline no-underline whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
-            >
-              alpanvpn.github.io/hazard
-            </a>
-            <a
-              href={TELEGRAM_CHANNEL_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-sans text-[7.4px] sm:text-[8px] font-extrabold leading-tight tracking-[-0.015em] text-[#56bfff] hover:text-white hover:underline no-underline whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
-            >
-              Telegram: @alpanhazard
-            </a>
-          </div>
+        </div>
+        </div>
+
+        {/* Full-URL Watermark Cleanly Beneath Alpan Chassis (zero logo overlap) */}
+        <div className="absolute inset-x-1 bottom-0 z-20 flex justify-center">
+          <SguWatermarkOverlay compact />
         </div>
       </div>
 
-      {/* Compact Region Flags Centered Below Console */}
-      <div className="flex items-center justify-center max-w-[340px] mx-auto px-1">
-        <RegionFlags compact flags={flags} />
+      {/* Dedicated Momentary PULSAR Trigger + Compact Region Flags + Full Links Below Console */}
+      <div className="space-y-2.5 max-w-[384px] mx-auto px-1">
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onPointerDown={onPulsarDown}
+            onPointerUp={onPulsarUp}
+            onPointerCancel={onPulsarUp}
+            onLostPointerCapture={onPulsarUp}
+            onContextMenu={(e) => e.preventDefault()}
+            aria-label="PULSAR: удерживайте для режима пульсар"
+            aria-pressed={pulsarLit}
+            className={`alpan-pulsar-btn no-select ${pulsarLit ? 'lit' : ''} ${
+              pulsarPressed ? 'pressed' : ''
+            }`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                pulsarLit ? 'bg-[var(--acc)]' : 'bg-white/25'
+              }`}
+              aria-hidden="true"
+            />
+            <span>PULSAR</span>
+          </button>
+
+          <RegionFlags compact flags={flags} />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <a
+            href={SITE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-[var(--dim)] hover:underline no-underline whitespace-nowrap"
+          >
+            {SITE_URL}
+          </a>
+          <a
+            href={TELEGRAM_CHANNEL_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-medium text-[var(--acc)] hover:underline no-underline whitespace-nowrap"
+          >
+            <TelegramIcon className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+            <span>{TELEGRAM_CHANNEL_URL}</span>
+          </a>
+        </div>
       </div>
     </div>
   );

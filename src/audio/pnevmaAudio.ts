@@ -1,3 +1,4 @@
+import { getAuthHeaders } from '../lib/authMemory';
 import type { SirenAudioEngine } from './sirenEngine';
 
 export type PnevmaSoundId =
@@ -61,7 +62,7 @@ export class PnevmaAudioController {
       (Object.keys(SOUND_FILES) as PnevmaSoundId[]).map(async (id) => {
         if (this.rawCache.has(id)) return;
         try {
-          const res = await fetch(SOUND_FILES[id]);
+          const res = await fetch(SOUND_FILES[id], { headers: getAuthHeaders() });
           if (res.ok) {
             this.rawCache.set(id, await res.arrayBuffer());
           }
@@ -103,7 +104,7 @@ export class PnevmaAudioController {
     let raw = this.rawCache.get(id);
     if (!raw) {
       try {
-        const res = await fetch(SOUND_FILES[id]);
+        const res = await fetch(SOUND_FILES[id], { headers: getAuthHeaders() });
         if (!res.ok) return null;
         raw = await res.arrayBuffer();
         this.rawCache.set(id, raw);
@@ -121,7 +122,33 @@ export class PnevmaAudioController {
     }
   }
 
-  public stopButton(buttonKey: string, softFadeSec = 0.22): void {
+  private triggerPneumaticTransient(
+    ctx: AudioContext,
+    destination: AudioNode,
+    kind: 'drop' | 'lift' | 'park' | 'valve'
+  ): void {
+    try {
+      const now = ctx.currentTime;
+      const thumpDur = kind === 'valve' ? 0.028 : 0.085;
+      const thumpOsc = ctx.createOscillator();
+      const thumpGain = ctx.createGain();
+      thumpOsc.type = 'triangle';
+      const startFreq = kind === 'drop' || kind === 'park' ? 145 : kind === 'lift' ? 98 : 420;
+      const endFreq = kind === 'drop' || kind === 'park' ? 46 : kind === 'lift' ? 56 : 160;
+      thumpOsc.frequency.setValueAtTime(startFreq, now);
+      thumpOsc.frequency.exponentialRampToValueAtTime(endFreq, now + thumpDur);
+      thumpGain.gain.setValueAtTime(kind === 'valve' ? 0.14 : 0.24, now);
+      thumpGain.gain.exponentialRampToValueAtTime(0.001, now + thumpDur);
+      thumpOsc.connect(thumpGain);
+      thumpGain.connect(destination);
+      thumpOsc.start(now);
+      thumpOsc.stop(now + thumpDur + 0.01);
+    } catch {
+      // Ignore transient synthesis error
+    }
+  }
+
+  public stopButton(buttonKey: string, softFadeSec = 0.2): void {
     const v = this.activeVoices.get(buttonKey);
     if (!v) return;
     if (v.fadeTimer !== null) {
@@ -166,6 +193,14 @@ export class PnevmaAudioController {
     }
     this.stopButton(buttonKey, 0.08);
 
+    const kind = soundId.startsWith('drop')
+      ? 'drop'
+      : soundId.startsWith('lift')
+      ? 'lift'
+      : soundId.startsWith('preset')
+      ? 'park'
+      : 'valve';
+
     const buffer = await this.ensureBuffer(soundId, ctx);
     if (!buffer) return;
 
@@ -173,12 +208,37 @@ export class PnevmaAudioController {
     src.buffer = buffer;
     src.playbackRate.value = options?.playbackRate ?? 1.0;
 
+    // Warm pneumatic air-valve EQ (removes thin buzz, boosts deep pressure & crisp air hiss)
+    const lowBody = ctx.createBiquadFilter();
+    lowBody.type = 'lowshelf';
+    lowBody.frequency.value = 180;
+    lowBody.gain.value = 4.5;
+
+    const airBand = ctx.createBiquadFilter();
+    airBand.type = 'bandpass';
+    airBand.frequency.value = kind === 'drop' || kind === 'park' ? 2400 : 1400;
+    airBand.Q.value = 0.45;
+
+    const airMix = ctx.createGain();
+    airMix.gain.value = 0.35;
+
+    const dryFilter = ctx.createBiquadFilter();
+    dryFilter.type = 'lowpass';
+    dryFilter.frequency.value = 6800;
+
     const gain = ctx.createGain();
-    const targetGain = options?.gain ?? 1.05;
+    const targetGain = options?.gain ?? 1.12;
     gain.gain.setValueAtTime(targetGain, ctx.currentTime);
 
-    src.connect(gain);
+    src.connect(lowBody);
+    lowBody.connect(dryFilter);
+    dryFilter.connect(gain);
+    lowBody.connect(airBand);
+    airBand.connect(airMix);
+    airMix.connect(gain);
     gain.connect(destination);
+
+    this.triggerPneumaticTransient(ctx, destination, kind);
 
     const voice: ActiveVoice = {
       id: buttonKey,
@@ -194,6 +254,15 @@ export class PnevmaAudioController {
       if (cur && cur.src === src) {
         this.activeVoices.delete(buttonKey);
       }
+      try {
+        lowBody.disconnect();
+        dryFilter.disconnect();
+        airBand.disconnect();
+        airMix.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore cleanup errors
+      }
     };
 
     this.activeVoices.set(buttonKey, voice);
@@ -204,10 +273,10 @@ export class PnevmaAudioController {
     const v = this.activeVoices.get(buttonKey);
     if (!v) return;
     const heldMs = performance.now() - v.startedAtMs;
-    if (heldMs >= 620) {
-      this.stopButton(buttonKey, 0.24);
+    if (heldMs >= 520) {
+      this.stopButton(buttonKey, 0.22);
       if (clickOnRelease) {
-        void this.triggerSound(`${buttonKey}_rel`, 'valve_click', engine, { gain: 0.42, playbackRate: 0.94 });
+        void this.triggerSound(`${buttonKey}_rel`, 'valve_click', engine, { gain: 0.46, playbackRate: 0.94 });
       }
     }
   }

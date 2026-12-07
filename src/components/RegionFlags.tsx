@@ -184,32 +184,85 @@ export const RegionFlags: React.FC<FlagSizeProps> = ({
 
 export const TELEGRAM_CHANNEL_URL = 'https://t.me/alpanhazard';
 
+export const TelegramIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3 shrink-0' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    className={className}
+    aria-hidden="true"
+  >
+    <path d="M21.93 3.24a1.2 1.2 0 0 0-1.24-.17L2.64 10.63a1.18 1.18 0 0 0 .08 2.21l4.42 1.49 1.72 5.41a1.1 1.1 0 0 0 1.88.42l2.58-2.61 4.53 3.33a1.22 1.22 0 0 0 1.91-.73l3.01-15.65a1.2 1.2 0 0 0-.84-1.26ZM9.74 17.64l-.99-3.13 8.53-7.61-6.93 8.15-.61 2.59Z" />
+  </svg>
+);
+
+export const SguWatermarkOverlay: React.FC<{
+  className?: string;
+  compact?: boolean;
+}> = ({ className = '', compact = false }) => (
+  <div
+    className={`pointer-events-auto inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-2xl sm:rounded-full bg-black/68 backdrop-blur-sm border border-white/14 px-2.5 py-1 shadow-[0_4px_14px_rgba(0,0,0,0.65)] select-none ${className}`}
+  >
+    <a
+      href={SITE_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`${
+        compact ? 'text-[8.5px] sm:text-[9.5px]' : 'text-[10px] sm:text-[11px]'
+      } font-medium tracking-[0.005em] text-white/88 hover:text-white no-underline hover:underline whitespace-nowrap`}
+    >
+      {SITE_URL}
+    </a>
+    <span className="text-white/30 text-[9px]" aria-hidden="true">
+      ·
+    </span>
+    <a
+      href={TELEGRAM_CHANNEL_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`inline-flex items-center gap-1 ${
+        compact ? 'text-[8.5px] sm:text-[9.5px]' : 'text-[10px] sm:text-[11px]'
+      } font-semibold tracking-[0.005em] text-[#38bdf8] hover:text-white no-underline hover:underline whitespace-nowrap`}
+    >
+      <TelegramIcon className={compact ? 'w-2.5 h-2.5 shrink-0' : 'w-3 h-3 shrink-0'} />
+      <span>{TELEGRAM_CHANNEL_URL}</span>
+    </a>
+  </div>
+);
+
 export const SiteUrlLink: React.FC<{
   color?: string;
   align?: 'center' | 'end' | 'start';
   className?: string;
 }> = ({ color, align = 'center', className = '' }) => {
   const alignCls =
-    align === 'end' ? 'items-end text-right' : align === 'start' ? 'items-start text-left' : 'items-center text-center';
+    align === 'end'
+      ? 'justify-end text-right'
+      : align === 'start'
+      ? 'justify-start text-left'
+      : 'justify-center text-center';
   return (
-    <div className={`flex flex-col ${alignCls} gap-0.5 leading-tight ${className}`}>
+    <div className={`flex flex-wrap items-center ${alignCls} gap-x-3 gap-y-1 leading-tight ${className}`}>
       <a
         href={SITE_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="font-sans text-[9.5px] sm:text-[11px] font-semibold leading-tight tracking-[-0.015em] hover:underline no-underline whitespace-nowrap"
-        style={color ? { color } : undefined}
+        className="text-[11px] sm:text-xs font-normal leading-tight hover:underline no-underline whitespace-nowrap"
+        style={color ? { color } : { color: 'var(--dim)' }}
       >
         {SITE_URL}
       </a>
+      <span className="text-white/25 text-[11px]" aria-hidden="true">
+        ·
+      </span>
       <a
         href={TELEGRAM_CHANNEL_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="font-sans text-[9.5px] sm:text-[11px] font-bold leading-tight tracking-[-0.01em] hover:underline no-underline whitespace-nowrap opacity-90"
-        style={color ? { color } : { color: '#56bfff' }}
+        className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-medium leading-tight hover:underline no-underline whitespace-nowrap"
+        style={color ? { color } : { color: 'var(--acc)' }}
       >
-        {TELEGRAM_CHANNEL_URL}
+        <TelegramIcon className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+        <span>{TELEGRAM_CHANNEL_URL}</span>
       </a>
     </div>
   );
@@ -220,8 +273,8 @@ export const BrandWatermark: React.FC<{
   className?: string;
   flags?: FlagId[];
 }> = ({ compact = false, className = '', flags = DEFAULT_FLAGS }) => (
-  <div className={`flex flex-col items-center justify-center gap-1.5 text-center ${className}`}>
+  <div className={`flex flex-col items-center justify-center gap-2 text-center ${className}`}>
     <RegionFlags compact={compact} flags={flags} />
-    <SiteUrlLink className="text-white/75 hover:text-[var(--acc)] transition-colors" />
+    <SiteUrlLink />
   </div>
 );

@@ -1,52 +1,38 @@
 @import "tailwindcss";
 
-/* Default theme: Smoked Obsidian Studio Hardware */
-:root,
-:root[data-theme="hardware"] {
-  --bg: #05060a;
-  --surface: linear-gradient(168deg, rgba(24, 29, 41, 0.90) 0%, rgba(11, 14, 21, 0.96) 100%);
-  --surface-border: rgba(255, 255, 255, 0.13);
-  --surface-shadow:
-    0 18px 40px rgba(0, 0, 0, 0.72),
-    0 2px 8px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.11);
-  --tx: #f8fafc;
-  --dim: #94a3b8;
-  --acc: #f59e0b;
-  --acc-dim: rgba(245, 158, 11, 0.45);
-  --sky: #38bdf8;
-  --r: #f43f5e;
-  --b: #3b82f6;
-  --ok: #34d399;
-  --radius-card: 18px;
-}
+/* ============================================================
+   Unified Minimal Glass Design System
+   Dark near-black -> rich cobalt blue -> bottom crimson gradient
+   Single ice-lavender accent · Single Manrope grotesque font
+   ============================================================ */
+:root {
+  --bg: #06070c;
+  --bg-top: #06070c;
+  --bg-mid: #0b1b3a;
+  --bg-bottom: #260914;
 
-/* Optional theme: Liquid Glass */
-:root[data-theme="glass"] {
-  --bg: #050811;
-  --surface: linear-gradient(165deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.05) 100%);
-  --surface-border: rgba(255, 255, 255, 0.22);
-  --surface-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.30),
-    0 16px 38px rgba(0, 0, 0, 0.50);
-  --tx: #f8fafc;
-  --dim: rgba(226, 232, 240, 0.72);
-  --acc: #fbbf24;
-  --acc-dim: rgba(251, 191, 36, 0.5);
-  --sky: #38bdf8;
-  --r: #fb7185;
-  --b: #60a5fa;
-  --ok: #34d399;
+  --glass-bg: rgba(14, 17, 26, 0.62);
+  --glass-bg-soft: rgba(255, 255, 255, 0.035);
+  --glass-bg-elevated: rgba(18, 22, 34, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.10);
+  --glass-border-strong: rgba(255, 255, 255, 0.18);
+  --glass-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --radius-card: 22px;
-}
 
-/* SGU Hardware Accent Overrides */
-[data-sgu="hazard"]        { --sgu-line: #f59e0b; --sgu-label: #fbbf24; }
-[data-sgu="hazard_silver"] { --sgu-line: #ff7a18; --sgu-label: #ff9a3c; }
-[data-sgu="hazard_alpan"]  { --sgu-line: #ef2b24; --sgu-label: #f87171; }
-[data-sgu="k13"]           { --sgu-line: #f59e0b; --sgu-label: #fbbf24; }
-[data-sgu="elina"]         { --sgu-line: #38bdf8; --sgu-label: #7dd3fc; }
-[data-sgu="grach"]         { --sgu-line: #f43f5e; --sgu-label: #fda4af; }
+  --tx: #f4f5f8;
+  --dim: rgba(235, 238, 248, 0.64);
+  --muted: rgba(235, 238, 248, 0.42);
+
+  /* Single site-wide accent */
+  --acc: #d8ceff;
+  --acc-soft: rgba(216, 206, 255, 0.13);
+  --acc-border: rgba(216, 206, 255, 0.34);
+
+  --cta-bg: #ece6ff;
+  --cta-tx: #0a0c13;
+}
 
 * {
   box-sizing: border-box;
@@ -59,7 +45,8 @@ body {
   min-height: 100%;
   background: var(--bg);
   color: var(--tx);
-  font-family: "Onest", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight: 400;
   overflow-x: hidden;
   touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
@@ -67,8 +54,14 @@ body {
 }
 
 .font-display {
-  font-family: "Unbounded", "Onest", sans-serif;
-  letter-spacing: -0.025em;
+  font-family: "Unbounded", "Manrope", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.font-hardware {
+  font-family: "Russo One", "Unbounded", "Manrope", sans-serif;
+  letter-spacing: 0.04em;
 }
 
 .no-select {
@@ -78,212 +71,524 @@ body {
 }
 
 .mono-nums {
-  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: "JetBrains Mono", "Manrope", monospace;
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
 }
 
+/* Glass Card */
 .panel-surface {
-  background: var(--surface);
-  border: 1px solid var(--surface-border);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-card);
-  box-shadow: var(--surface-shadow);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
   position: relative;
 }
 
-/* Multi-accent Atmospheric Stage Glow (Cobalt + Warm Amber + Crimson + Subtle Emerald) */
+/* Highlighted Showcase Card for Премиум СГУ (Crimson + Gold VIP Accent) */
+.premium-card {
+  background:
+    radial-gradient(ellipse 85% 52% at 15% 0%, rgba(239, 68, 68, 0.22) 0%, transparent 62%),
+    radial-gradient(ellipse 80% 55% at 92% 100%, rgba(245, 158, 11, 0.20) 0%, transparent 62%),
+    linear-gradient(180deg, rgba(20, 12, 16, 0.90) 0%, rgba(12, 11, 16, 0.92) 100%);
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  border-radius: var(--radius-card);
+  box-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(253, 224, 71, 0.24);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  position: relative;
+}
+
+.btn-premium-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 22px;
+  border-radius: 9999px;
+  border: 1px solid rgba(253, 224, 71, 0.45);
+  background: linear-gradient(135deg, #f59e0b 0%, #ef4444 100%);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 10px 26px rgba(239, 68, 68, 0.30);
+  transition: transform 0.1s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+.btn-premium-cta:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 12px 30px rgba(245, 158, 11, 0.36);
+}
+.btn-premium-cta:active {
+  transform: scale(0.985);
+}
+
+.instrument-lcd {
+  background: rgba(14, 17, 26, 0.68);
+  border: 1px solid var(--glass-border);
+  border-radius: 20px;
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+/* Fixed Background Gradient + 4% Film Grain */
 .bg-mesh {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 62% 48% at 8% 6%, rgba(56, 189, 248, 0.16), transparent 65%),
-    radial-gradient(ellipse 52% 42% at 88% 10%, rgba(245, 158, 11, 0.12), transparent 62%),
-    radial-gradient(ellipse 65% 50% at 90% 94%, rgba(244, 63, 94, 0.17), transparent 66%),
-    radial-gradient(ellipse 50% 42% at 14% 92%, rgba(52, 211, 153, 0.08), transparent 64%),
-    var(--bg);
+    radial-gradient(ellipse 95% 48% at 50% 42%, rgba(16, 42, 92, 0.72) 0%, transparent 72%),
+    radial-gradient(ellipse 95% 42% at 50% 102%, rgba(112, 18, 42, 0.56) 0%, transparent 72%),
+    linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 48%, var(--bg-bottom) 100%);
 }
 
-body.siren-active .bg-mesh::after {
+.bg-mesh::after {
   content: "";
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(circle at 15% 15%, rgba(59, 130, 246, 0.24), transparent 48%),
-    radial-gradient(circle at 85% 85%, rgba(244, 63, 94, 0.24), transparent 48%);
-  animation: beacon-pulse 0.65s steps(1) infinite;
+  opacity: 0.04;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
 }
 
-@keyframes beacon-pulse {
-  0%, 49% { opacity: 1; }
-  50%, 100% { opacity: 0.28; }
-}
-
-/* ============================================================
-   Authentic Premier Hazard 7007 & K-13 Hardware Consoles
-   ============================================================ */
-.sgu-chassis {
-  position: relative;
-  border-radius: 16px;
-  padding: 10px;
-  background:
-    radial-gradient(ellipse 80% 35% at 50% 0%, rgba(255, 255, 255, 0.055) 0%, transparent 65%),
-    linear-gradient(170deg, #1b1e25 0%, #111318 55%, #0b0c10 100%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow:
-    0 22px 46px rgba(0, 0, 0, 0.85),
-    0 4px 12px rgba(0, 0, 0, 0.65),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    inset 0 -3px 6px rgba(0, 0, 0, 0.8);
-}
-
-:root[data-theme="glass"] .sgu-chassis {
-  background: var(--surface);
-  border-color: rgba(255, 255, 255, 0.24);
-  box-shadow: var(--surface-shadow);
-}
-
-.sgu-ear {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 14px;
-  height: 58px;
-  background: linear-gradient(180deg, #1a1d23 0%, #0d0f13 100%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  display: none;
-  align-items: center;
-  justify-content: center;
-}
-@media (min-width: 500px) {
-  .sgu-ear { display: flex; }
-}
-.sgu-ear-left {
-  left: -13px;
-  border-radius: 6px 0 0 6px;
-  border-right: 0;
-}
-.sgu-ear-right {
-  right: -13px;
-  border-radius: 0 6px 6px 0;
-  border-left: 0;
-}
-.sgu-ear-slot {
-  width: 6px;
-  height: 24px;
-  border-radius: 3px;
-  background: #040507;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.9);
-}
-
-.sgu-inner-frame {
-  position: relative;
-  border-radius: 10px;
-  border: 1.8px solid var(--sgu-line, #e9be18);
-  padding: 10px 10px 10px;
-  background: rgba(8, 9, 13, 0.56);
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.55),
-    0 0 14px color-mix(in srgb, var(--sgu-line, #e9be18) 12%, transparent);
-}
-
-.hazard-badge {
+/* Primary & Secondary Minimal Controls */
+.btn-primary {
   display: inline-flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 4px 8px;
-  border: 1.5px solid var(--sgu-line, #e9be18);
-  background: rgba(0, 0, 0, 0.55);
-  line-height: 1.08;
-  border-radius: 5px;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 22px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: var(--cta-bg);
+  color: var(--cta-tx);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, background 0.15s ease, opacity 0.15s ease;
+}
+.btn-primary:hover {
+  background: #ffffff;
+}
+.btn-primary:active {
+  transform: scale(0.985);
 }
 
-/* K-13 6-Button Tactile Console Keys (Black/Gold Alpan Style) */
-.k13-key {
-  min-height: 70px;
-  border-radius: 10px;
-  border: 1.5px solid #2e3442;
-  border-bottom: 5px solid #090b0f;
-  background: linear-gradient(180deg, #1b1f29 0%, #10131a 65%, #0a0c10 100%);
-  color: #f4f6f9;
-  font-weight: 800;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
+.btn-secondary {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  box-shadow:
-    0 6px 14px rgba(0, 0, 0, 0.72),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  transition: transform 0.06s ease, border-bottom-width 0.06s ease, border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+  gap: 8px;
+  min-height: 42px;
+  padding: 9px 18px;
+  border-radius: 9999px;
+  border: 1px solid var(--glass-border-strong);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--tx);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.btn-secondary:active {
+  transform: scale(0.985);
+}
+
+.glass-input {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 14px;
+  border: 1px solid var(--glass-border-strong);
+  background: rgba(255, 255, 255, 0.04);
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--tx);
+  outline: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.glass-input::placeholder {
+  color: var(--muted);
+}
+.glass-input:focus {
+  border-color: var(--acc);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* Unified Glass Interactive Buttons (used across settings, modes, controls) */
+.siren-btn {
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg-soft);
+  color: var(--tx);
+  border-radius: 14px;
+  min-height: 44px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   touch-action: manipulation;
 }
-.k13-key:active,
-.k13-key.pressed {
-  transform: translateY(3px);
-  border-bottom-width: 2px;
-  box-shadow:
-    0 2px 5px rgba(0, 0, 0, 0.85),
-    inset 0 2px 5px rgba(0, 0, 0, 0.45);
+.siren-btn:hover {
+  background: rgba(255, 255, 255, 0.065);
 }
-.k13-key.lit-gold {
-  border-color: #f59e0b;
-  border-bottom-color: #92400e;
-  background: linear-gradient(180deg, #3b2b0a 0%, #201604 100%);
-  color: #fde68a;
-  box-shadow:
-    0 0 18px rgba(245, 158, 11, 0.45),
-    0 5px 12px rgba(0, 0, 0, 0.78);
+.siren-btn:active,
+.siren-btn.pressed {
+  transform: scale(0.985);
 }
-.k13-key.lit-red {
-  border-color: #fb7185;
-  border-bottom-color: #881337;
-  background: linear-gradient(180deg, #4c111e 0%, #27070e 100%);
-  color: #ffe4e6;
-  box-shadow:
-    0 0 18px rgba(244, 63, 94, 0.5),
-    0 5px 12px rgba(0, 0, 0, 0.78);
+.siren-btn.active {
+  background: var(--acc-soft);
+  border-color: var(--acc-border);
+  color: var(--acc);
+  font-weight: 600;
+}
+.siren-btn.gold-solid {
+  border-radius: 9999px;
+  background: var(--cta-bg);
+  border-color: transparent;
+  color: var(--cta-tx);
+  font-weight: 500;
+}
+.siren-btn.gold-solid:hover {
+  background: #ffffff;
+}
+.siren-btn.horn-active {
+  background: rgba(216, 206, 255, 0.22);
+  border-color: rgba(216, 206, 255, 0.55);
+  color: #ffffff;
+}
+.stop-switch {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--glass-border-strong);
+  color: var(--tx);
+  border-radius: 9999px;
+  font-weight: 500;
+}
+.stop-switch:hover {
+  background: rgba(255, 255, 255, 0.10);
+}
+
+/* Compact Glass HUD Bar above hardware units */
+.alpan-hud-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 16px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.hazard-seg-track {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 14px;
+  padding: 3px;
+  border: 1px solid var(--glass-border);
+}
+.hazard-seg-btn {
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 8px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.hazard-seg-btn.active-gold,
+.hazard-seg-btn.active-amber {
+  background: var(--acc-soft);
+  border-color: var(--acc-border);
+  color: var(--acc);
+  font-weight: 600;
+}
+
+.alpan-pulsar-btn {
+  min-height: 42px;
+  padding: 8px 18px;
+  border-radius: 9999px;
+  border: 1px solid var(--glass-border-strong);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--tx);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.alpan-pulsar-btn:active,
+.alpan-pulsar-btn.pressed {
+  transform: scale(0.97);
+}
+.alpan-pulsar-btn.lit {
+  background: var(--acc-soft);
+  border-color: var(--acc-border);
+  color: var(--acc);
+}
+
+/* Frosted Bottom Navigation Bar */
+.bottom-dock {
+  background: rgba(11, 14, 24, 0.80);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow: var(--glass-shadow);
+}
+
+/* Clean Custom Range Sliders (Single Ice-Lavender Accent) */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--acc);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  transition: transform 0.1s ease;
+}
+input[type="range"]::-webkit-slider-thumb:active {
+  transform: scale(1.14);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--acc);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+[role="slider"]:focus-visible {
+  outline: 1.5px solid var(--acc);
+  outline-offset: 2px;
+}
+
+body.gated #app-shell {
+  filter: blur(3px) brightness(0.75);
+  pointer-events: none;
+  user-select: none;
 }
 
 /* ============================================================
-   Large, Aligned Fluted Rotary Knobs (OFF/VOL + MODE)
+   Tactile PNG Hardware Overlays (Consoles stay authentic hardware)
    ============================================================ */
+.png-hit,
+.alpan-png-hit {
+  position: absolute;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.png-led-gold {
+  position: absolute;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition: background 0.1s ease, box-shadow 0.1s ease;
+}
+.png-led-gold.dim {
+  background: transparent;
+  border: 0;
+}
+.png-led-gold.lit {
+  background: radial-gradient(circle at 45% 40%, #fffbeb 0%, #fde68a 60%, #d97706 100%);
+  box-shadow: 0 0 0 1.5px rgba(254, 240, 138, 0.65), 0 0 7px 1px rgba(245, 158, 11, 0.72);
+}
+
+.png-ptt,
+.alpan-png-ptt {
+  position: absolute;
+  border-radius: 8px;
+  background: transparent;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+.png-ptt.lit,
+.alpan-png-ptt.lit {
+  border-color: rgba(244, 63, 94, 0.9);
+  background: rgba(244, 63, 94, 0.18);
+  box-shadow: 0 0 14px rgba(244, 63, 94, 0.55);
+}
+
+.png-key,
+.alpan-png-key {
+  position: absolute;
+  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.06s ease, background 0.08s ease, box-shadow 0.08s ease;
+}
+.png-key:active,
+.png-key.pressed,
+.alpan-png-key:active,
+.alpan-png-key.pressed {
+  transform: translateY(1.5px) scale(0.95);
+  background: rgba(0, 0, 0, 0.22);
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.55);
+}
+.png-key.man-lit {
+  background: rgba(245, 158, 11, 0.28);
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.65);
+}
+.png-key.horn-lit,
+.alpan-png-key.horn-lit {
+  background: rgba(244, 63, 94, 0.30);
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.68);
+}
+.alpan-png-key.man-lit {
+  background: rgba(20, 184, 166, 0.28);
+  box-shadow: 0 0 12px rgba(45, 212, 191, 0.62);
+}
+
+.alpan-png-led {
+  position: absolute;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition: background 0.1s ease, box-shadow 0.1s ease, opacity 0.1s ease;
+}
+.alpan-png-led.dim {
+  background: transparent;
+  border: 0;
+}
+.alpan-png-led.lit {
+  background: radial-gradient(circle at 42% 38%, #fecaca 0%, #ef2b24 58%, #b91c1c 100%);
+  box-shadow: 0 0 0 1.5px rgba(254, 202, 202, 0.55), 0 0 8px 2px rgba(239, 43, 36, 0.85);
+}
+
+.png-round-glow {
+  position: absolute;
+  border-radius: 50%;
+  background: transparent;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.06s ease, background 0.1s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+.png-round-glow:active,
+.png-round-glow.pressed {
+  transform: scale(0.92);
+}
+.png-round-glow.glow-sky {
+  border-color: rgba(56, 189, 248, 0.9);
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.42) 0%, rgba(56, 189, 248, 0.12) 70%);
+  box-shadow:
+    0 0 18px rgba(56, 189, 248, 0.82),
+    inset 0 0 8px rgba(224, 242, 254, 0.5);
+}
+.png-round-glow.glow-amber {
+  border-color: rgba(251, 191, 36, 0.92);
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.44) 0%, rgba(245, 158, 11, 0.14) 70%);
+  box-shadow:
+    0 0 18px rgba(245, 158, 11, 0.85),
+    inset 0 0 8px rgba(254, 243, 199, 0.5);
+}
+.png-round-glow.glow-red {
+  border-color: rgba(244, 63, 94, 0.95);
+  background: radial-gradient(circle, rgba(244, 63, 94, 0.48) 0%, rgba(244, 63, 94, 0.15) 70%);
+  box-shadow:
+    0 0 20px rgba(244, 63, 94, 0.88),
+    inset 0 0 8px rgba(255, 228, 230, 0.5);
+}
+
+.png-oval-glow {
+  position: absolute;
+  border-radius: 999px;
+  background: transparent;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.06s ease, background 0.1s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+.png-oval-glow:active {
+  transform: scale(0.96);
+}
+.png-oval-glow.glow-sky {
+  border-color: rgba(56, 189, 248, 0.85);
+  background: rgba(56, 189, 248, 0.16);
+  box-shadow: 0 0 20px rgba(56, 189, 248, 0.58);
+}
+
+.png-slot-led {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  background: rgba(15, 18, 24, 0.85);
+  pointer-events: none;
+  transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+.png-slot-led.lit-red {
+  background: #fb7185;
+  box-shadow: 0 0 10px 2px rgba(244, 63, 94, 0.92);
+}
+.png-slot-led.lit-amber {
+  background: #fbbf24;
+  box-shadow: 0 0 10px 2px rgba(245, 158, 11, 0.92);
+}
+.png-slot-led.lit-sky {
+  background: #38bdf8;
+  box-shadow: 0 0 10px 2px rgba(56, 189, 248, 0.92);
+}
+
+/* Hardware Rotary Knobs inside SGU Units */
 .dial-stage {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.dial-stage.dial-sm { width: 104px; height: 104px; }
-.dial-stage.dial-lg { width: 100px; height: 100px; }
-.dial-stage.dial-fluid { width: 100%; height: 100%; }
-
-.dial-ticks {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+.dial-stage.dial-fluid {
+  width: 100%;
+  height: 100%;
 }
-
-.dial-tick {
-  position: absolute;
-  left: 50%;
-  top: 2px;
-  width: 2.5px;
-  height: 5px;
-  margin-left: -1.25px;
-  background: rgba(255, 255, 255, 0.24);
-  transform-origin: 50% 50px;
-  border-radius: 1.5px;
-}
-.dial-tick.lit {
-  background: var(--sgu-line, #e9be18);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--sgu-line, #e9be18) 65%, transparent);
-}
-
 .dial {
   border-radius: 50%;
   position: relative;
@@ -294,674 +599,42 @@ body.siren-active .bg-mesh::after {
     0 12px 24px rgba(0, 0, 0, 0.9),
     0 3px 6px rgba(0, 0, 0, 0.7);
 }
-.dial.dial-sm { width: 82px; height: 82px; }
-.dial.dial-lg { width: 94px; height: 94px; }
-.dial.dial-fluid { width: 100%; height: 100%; }
-.dial:active { cursor: grabbing; }
-
-.dial-knurl {
-  position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  background: repeating-conic-gradient(
-    from -3deg,
-    #353a47 0deg 8deg,
-    #0e1015 8deg 20deg
-  );
-  border: 1.5px solid rgba(255, 255, 255, 0.18);
-  box-shadow:
-    0 10px 18px rgba(0, 0, 0, 0.88),
-    inset 0 2px 3px rgba(255, 255, 255, 0.14);
-  pointer-events: none;
-}
-
-.dial-cap {
-  position: absolute;
-  inset: 7px;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 38% 28%, #2e333f 0%, #171a22 55%, #0c0d12 100%);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.15),
-    inset 0 -3px 6px rgba(0, 0, 0, 0.88);
-  pointer-events: none;
-}
-
-.dial-rotor {
-  position: absolute;
-  inset: 0;
-  transition: transform 0.06s ease-out;
-  pointer-events: none;
-}
-
-.dial-needle {
-  position: absolute;
-  left: 50%;
-  top: 9px;
-  width: 5px;
-  height: 15px;
-  margin-left: -2.5px;
-  border-radius: 2px;
-  background: #ffffff;
-  box-shadow: 0 0 7px rgba(255, 255, 255, 0.5), 0 1px 2px rgba(0, 0, 0, 0.9);
-}
-
-/* Circular Horseshoe Mode Selector Arena */
-.sgu-mode-arena {
-  position: relative;
+.dial.dial-fluid {
   width: 100%;
-  max-width: 280px;
-  height: 174px;
-  margin: 0 auto;
+  height: 100%;
 }
-
-.arc-dot {
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-  border: 1.5px solid color-mix(in srgb, var(--sgu-line, #e9be18) 70%, rgba(255, 255, 255, 0.3));
-  background: rgba(0, 0, 0, 0.65);
-  cursor: pointer;
-  padding: 0;
-  transition: transform 0.08s ease, background 0.12s ease, box-shadow 0.12s ease;
+.dial:active {
+  cursor: grabbing;
 }
-.arc-dot::after {
-  content: "";
-  position: absolute;
-  inset: -8px;
-}
-.arc-dot.lit {
-  background: var(--sgu-line, #e9be18);
-  border-color: #fff7c2;
-  box-shadow:
-    0 0 10px var(--sgu-line, #e9be18),
-    0 0 3px #ffffff;
-}
-
-.arc-mode-btn {
-  position: absolute;
-  background: transparent;
-  border: 0;
-  padding: 4px 6px;
-  min-height: 28px;
-  border-radius: 6px;
-  cursor: pointer;
-  color: rgba(244, 246, 249, 0.85);
-  font-weight: 800;
-  font-size: 11.5px;
-  letter-spacing: 0.04em;
-  line-height: 1;
-  white-space: nowrap;
-  transition: color 0.12s ease, background 0.12s ease, transform 0.06s ease;
-  touch-action: manipulation;
-}
-.arc-mode-btn:hover {
-  color: #ffffff;
-}
-.arc-mode-btn:active {
-  transform: scale(0.95);
-}
-.arc-mode-btn.lit {
-  color: var(--sgu-label, #f4cc2a);
-  text-shadow: 0 0 10px color-mix(in srgb, var(--sgu-line, #e9be18) 55%, transparent);
-}
-
-/* RJ45 Microphone Socket (PTT) */
-.hw-mic-socket {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 60px;
-  padding: 8px 10px;
-  border-radius: 9px;
-  border: 1.5px solid #2b303a;
-  background: linear-gradient(180deg, #0d0f13 0%, #07080b 100%);
-  box-shadow: inset 0 3px 7px rgba(0, 0, 0, 0.9);
-  cursor: pointer;
-  color: var(--tx);
-  transition: border-color 0.12s ease, box-shadow 0.12s ease, transform 0.06s ease;
-  touch-action: manipulation;
-}
-.hw-mic-socket:active,
-.hw-mic-socket.pressed {
-  transform: scale(0.985);
-}
-.hw-mic-socket.lit {
-  border-color: var(--r);
-  box-shadow:
-    inset 0 2px 6px rgba(0, 0, 0, 0.85),
-    0 0 16px rgba(255, 59, 78, 0.45);
-}
-.rj45-port {
-  width: 36px;
-  height: 28px;
-  border-radius: 4px;
-  background: #040507;
-  border: 1.5px solid #2d323c;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-evenly;
-  padding: 2px 4px 0;
-  position: relative;
-  flex-shrink: 0;
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.95);
-}
-.rj45-pin {
-  width: 2px;
-  height: 9px;
-  border-radius: 0 0 1px 1px;
-  background: linear-gradient(180deg, #d99b26 0%, #f6d365 100%);
-}
-.rj45-latch {
-  position: absolute;
-  bottom: 2px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 15px;
-  height: 5px;
-  border-radius: 1px;
-  background: #171a21;
-}
-
-/* Iconic White Square Hardware Keys (MAN / HORN) Inside Stepped Accent Frame */
-.hw-keys-bezel {
-  border: 1.5px solid var(--sgu-line, #e9be18);
-  border-radius: 10px;
-  padding: 7px 9px 8px;
-  background: rgba(0, 0, 0, 0.36);
-}
-
-.hw-white-key {
-  width: 100%;
-  height: 76px;
-  border-radius: 9px;
-  border: 1.5px solid #d7dde8;
-  border-bottom: 6px solid #9aa4b5;
-  background: linear-gradient(180deg, #ffffff 0%, #e7ecf4 70%, #d4dce8 100%);
-  color: #11151d;
-  font-weight: 800;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  box-shadow:
-    0 7px 16px rgba(0, 0, 0, 0.75),
-    inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  transition: transform 0.06s ease, border-bottom-width 0.06s ease, box-shadow 0.08s ease, background 0.1s ease;
-  touch-action: manipulation;
-}
-.hw-white-key:active,
-.hw-white-key.pressed {
-  transform: translateY(3px);
-  border-bottom-width: 2px;
-  box-shadow:
-    0 2px 5px rgba(0, 0, 0, 0.8),
-    inset 0 2px 4px rgba(0, 0, 0, 0.18);
-}
-.hw-white-key.man-lit {
-  background: linear-gradient(180deg, #fef08a 0%, #facc15 100%);
-  border-color: #fde047;
-  border-bottom-color: #a16207;
-  color: #1c1302;
-  box-shadow:
-    0 0 20px rgba(250, 204, 21, 0.55),
-    0 5px 12px rgba(0, 0, 0, 0.72);
-}
-.hw-white-key.horn-lit {
-  background: linear-gradient(180deg, #fda4af 0%, #f43f5e 100%);
-  border-color: #fecdd3;
-  border-bottom-color: #9f1239;
-  color: #ffffff;
-  box-shadow:
-    0 0 22px rgba(244, 63, 94, 0.6),
-    0 5px 12px rgba(0, 0, 0, 0.72);
-}
-
-/* Tactile Modern Bento Buttons */
-.siren-btn {
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-bottom: 2.5px solid rgba(0, 0, 0, 0.72);
-  background: linear-gradient(180deg, rgba(38, 45, 61, 0.88) 0%, rgba(20, 24, 34, 0.96) 100%);
-  color: var(--tx);
-  border-radius: 12px;
-  min-height: 44px;
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  transition: transform 0.06s ease, background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
-  touch-action: manipulation;
-}
-
-.siren-btn:active,
-.siren-btn.pressed {
-  transform: translateY(1.5px) scale(0.985);
-}
-
-.siren-btn.active {
-  background: linear-gradient(180deg, rgba(78, 56, 15, 0.95) 0%, rgba(39, 28, 9, 0.98) 100%);
-  border-color: rgba(245, 158, 11, 0.85);
-  color: #fde68a;
-  box-shadow:
-    0 0 18px rgba(245, 158, 11, 0.24),
-    inset 0 1px 0 rgba(254, 243, 199, 0.28);
-}
-
-/* Solid Gold Preset/Active Accent Button */
-.siren-btn.gold-solid {
-  background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
-  border-color: #fde68a;
-  border-bottom-color: #78350f;
-  color: #140c02;
-  box-shadow:
-    0 6px 16px rgba(245, 158, 11, 0.30),
-    inset 0 1px 0 rgba(255, 255, 255, 0.55);
-}
-
-.siren-btn.horn-active {
-  background: linear-gradient(180deg, #691727 0%, #3b0b15 100%);
-  border-color: rgba(251, 113, 133, 0.88);
-  color: #fff1f2;
-  box-shadow:
-    0 0 18px rgba(244, 63, 94, 0.34),
-    inset 0 1px 0 rgba(255, 228, 230, 0.24);
-}
-
-.stop-switch {
-  background: linear-gradient(180deg, #74192a 0%, #450d18 58%, #2a070e 100%);
-  border: 1.5px solid rgba(244, 63, 94, 0.72);
-  border-bottom: 3.5px solid #160407;
-  color: #ffe4e6;
-  box-shadow:
-    0 8px 20px rgba(190, 18, 60, 0.32),
-    inset 0 1px 0 rgba(255, 200, 210, 0.28);
-}
-
-/* Frosted Bottom Navigation Bar */
-.bottom-dock {
-  background: rgba(11, 14, 22, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  box-shadow:
-    0 14px 34px rgba(0, 0, 0, 0.85),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
-}
-
-/* Modern Custom Range Sliders */
-input[type="range"] {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 6px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.10));
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  cursor: pointer;
-}
-input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, #fde68a 0%, #f59e0b 100%);
-  border: 2px solid #ffffff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7), 0 0 10px rgba(245, 158, 11, 0.45);
-  transition: transform 0.1s ease;
-}
-input[type="range"]::-webkit-slider-thumb:active {
-  transform: scale(1.15);
-}
-input[type="range"]::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, #fde68a 0%, #f59e0b 100%);
-  border: 2px solid #ffffff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
-}
-
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-[role="slider"]:focus-visible {
-  outline: 2px solid var(--acc);
-  outline-offset: 2px;
-}
-
-/* Light non-obscuring gate blur so user sees the console behind the Telegram modal */
-body.gated #app-shell {
-  filter: blur(2px) brightness(0.84);
-  pointer-events: none;
-  user-select: none;
-}
-
-/* ============================================================
-   Video 1: Hazard 7007 Silver Brushed-Metal Console
-   ============================================================ */
-.silver-chassis {
-  position: relative;
-  border-radius: 22px;
-  padding: 16px;
-  background:
-    repeating-linear-gradient(
-      90deg,
-      rgba(255, 255, 255, 0.032) 0px,
-      rgba(255, 255, 255, 0.032) 1px,
-      rgba(0, 0, 0, 0.025) 1px,
-      rgba(0, 0, 0, 0.025) 2.5px
-    ),
-    linear-gradient(155deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.08) 38%, rgba(0, 0, 0, 0.08) 100%),
-    linear-gradient(180deg, #cdd2db 0%, #b4bbc6 48%, #9ba3b0 100%);
-  border: 1.5px solid rgba(255, 255, 255, 0.72);
-  box-shadow:
-    0 20px 44px rgba(0, 0, 0, 0.72),
-    inset 0 2px 3px rgba(255, 255, 255, 0.85),
-    inset 0 -3px 6px rgba(30, 38, 52, 0.45);
-}
-
-:root[data-theme="glass"] .silver-chassis {
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-}
-
-.silver-lcd {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 11px 16px;
-  border-radius: 12px;
-  background: linear-gradient(180deg, #0b0d12 0%, #131720 100%);
-  border: 1.5px solid #2b313c;
-  box-shadow:
-    inset 0 3px 8px rgba(0, 0, 0, 0.9),
-    0 1px 0 rgba(255, 255, 255, 0.65);
-}
-
-.dial.dial-silver {
-  background: #14171d;
-  box-shadow:
-    0 10px 20px rgba(0, 0, 0, 0.48),
-    0 2px 4px rgba(0, 0, 0, 0.4);
-}
-.dial.dial-silver .dial-knurl {
-  background: repeating-conic-gradient(
-    from -3deg,
-    #3b414f 0deg 8deg,
-    #14171f 8deg 20deg
-  );
-  border-color: rgba(255, 255, 255, 0.25);
-}
-.dial.dial-silver .dial-cap {
-  background: radial-gradient(circle at 35% 28%, #353b47 0%, #1b1f27 60%, #0e1015 100%);
-}
-.dial.dial-silver .dial-needle {
-  background: #ff7a18;
-  box-shadow: 0 0 8px rgba(255, 122, 24, 0.75);
-}
-
-.silver-mode-pill {
-  position: absolute;
-  border: 0;
-  border-radius: 999px;
-  padding: 3px 8px;
-  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #262c36;
-  background: transparent;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.12s ease, color 0.12s ease, transform 0.06s ease;
-}
-.silver-mode-pill:hover {
-  background: rgba(0, 0, 0, 0.08);
-}
-.silver-mode-pill.active {
-  background: #11141a;
-  color: #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.42);
-}
-
-.silver-well-btn {
-  min-height: 54px;
-  border-radius: 14px;
-  border: 2px solid #2b303a;
-  border-bottom: 4px solid #090b0e;
-  background: linear-gradient(180deg, #21252f 0%, #14171e 55%, #0e1015 100%);
-  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 15.5px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  padding: 0 18px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.11),
-    0 4px 10px rgba(0, 0, 0, 0.4),
-    0 0 0 3px rgba(56, 64, 78, 0.28);
-  transition: transform 0.06s ease, box-shadow 0.1s ease, background 0.1s ease;
-  touch-action: manipulation;
-}
-.silver-well-btn:active,
-.silver-well-btn.pressed {
-  transform: translateY(2px);
-  border-bottom-width: 2px;
-}
-.silver-well-btn.lit-amber {
-  background: linear-gradient(180deg, #543710 0%, #3a2409 100%);
-  border-color: #ff922b;
-  color: #ffd8a8;
-  box-shadow:
-    0 0 18px rgba(255, 146, 43, 0.52),
-    inset 0 1px 4px rgba(255, 210, 140, 0.35);
-}
-.silver-well-btn.lit-red {
-  background: linear-gradient(180deg, #59161c 0%, #380c10 100%);
-  border-color: #ff4d4f;
-  color: #ffe4e6;
-  box-shadow: 0 0 18px rgba(255, 77, 79, 0.52);
-}
-.silver-well-btn.lit-green {
-  background: linear-gradient(180deg, #10492b 0%, #092c19 100%);
-  border-color: #38d97c;
-  color: #d1fae5;
-  box-shadow: 0 0 18px rgba(56, 217, 124, 0.48);
-}
-.silver-well-btn.lit-blue {
-  background: linear-gradient(180deg, #163669 0%, #0d2142 100%);
-  border-color: #3b82f6;
-  color: #dbeafe;
-  box-shadow: 0 0 18px rgba(59, 130, 246, 0.5);
-}
-
-.silver-seg-track {
-  background: #14171e;
-  border-radius: 10px;
-  padding: 3.5px;
-  border: 1px solid #2b303a;
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.72);
-}
-.silver-seg-btn {
-  min-height: 35px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: rgba(244, 246, 249, 0.72);
-  font-family: "Onest", -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  cursor: pointer;
-  transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
-  white-space: nowrap;
-  padding: 4px 8px;
-}
-.silver-seg-btn.active-cyan {
-  background: #1c2d36;
-  border-color: #38bdf8;
-  color: #e0f2fe;
-}
-.silver-seg-btn.active-slate {
-  background: #282d38;
-  border-color: rgba(255, 255, 255, 0.28);
-  color: #ffffff;
-}
-.silver-seg-btn.active-amber {
-  background: #3d280d;
-  border-color: #ff7a18;
-  color: #fed7aa;
-}
-
-/* ============================================================
-   Video 2: Authentic Matte Black K-13 Handheld Console
-   ============================================================ */
-.k13-physical-body {
-  border-radius: 14px;
-  padding: 14px 12px 12px;
-  background:
-    radial-gradient(ellipse 90% 45% at 50% 0%, rgba(255, 255, 255, 0.05) 0%, transparent 65%),
-    linear-gradient(175deg, #21242b 0%, #17191f 55%, #101216 100%);
-  border: 1.5px solid rgba(255, 255, 255, 0.12);
-  box-shadow:
-    0 18px 36px rgba(0, 0, 0, 0.8),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 -3px 6px rgba(0, 0, 0, 0.8);
-}
-
-.k13-wordmark {
-  font-size: 26px;
-  line-height: 1;
-  font-weight: 900;
-  letter-spacing: 0.02em;
-  color: #f3f4f6;
-  font-style: normal;
-  transform: skewX(-4deg);
-}
-
-.k13-micro-lbl {
-  display: block;
-  text-align: center;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(244, 246, 249, 0.92);
-  line-height: 1.1;
-}
-
-.k13-recessed-btn {
-  width: 66px;
-  height: 62px;
-  border-radius: 8px;
-  border: 1.5px solid #2b2f38;
-  border-bottom: 4px solid #060709;
-  background: linear-gradient(180deg, #1b1e24 0%, #111318 65%, #0b0c10 100%);
-  box-shadow:
-    0 5px 10px rgba(0, 0, 0, 0.72),
-    0 0 0 3px #0a0b0e,
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  position: relative;
-  cursor: pointer;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 7px;
-  transition: transform 0.06s ease, border-bottom-width 0.06s ease, background 0.1s ease;
-  touch-action: manipulation;
-}
-.k13-recessed-btn:active,
-.k13-recessed-btn.is-pressed {
-  transform: translateY(2px);
-  border-bottom-width: 2px;
-  background: linear-gradient(180deg, #232730 0%, #15181e 100%);
-  box-shadow:
-    0 2px 5px rgba(0, 0, 0, 0.85),
-    0 0 0 3px #0a0b0e,
-    inset 0 2px 4px rgba(0, 0, 0, 0.45);
-}
-
-.k13-thin-led {
-  width: 22px;
-  height: 3px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  transition: background 0.1s ease, box-shadow 0.1s ease;
-}
-.k13-thin-led.led-amber {
-  background: #f59e0b;
-  box-shadow: 0 0 8px #f59e0b;
-}
-.k13-thin-led.led-red {
-  background: #fb7185;
-  box-shadow: 0 0 8px #fb7185;
-}
-.k13-thin-led.led-green {
-  background: #34d399;
-  box-shadow: 0 0 8px #34d399;
-}
-
-.k13-round-metal {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 3px solid #9ca3af;
-  background: radial-gradient(circle at 35% 30%, #e5e7eb 0%, #6b7280 55%, #272b33 100%);
-  box-shadow:
-    0 4px 8px rgba(0, 0, 0, 0.78),
-    inset 0 1px 2px rgba(255, 255, 255, 0.7);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: transform 0.06s ease, box-shadow 0.1s ease;
-  touch-action: manipulation;
-}
-.k13-round-metal:active,
-.k13-round-metal.is-pressed {
-  transform: scale(0.93);
-  border-color: #f59e0b;
-  box-shadow: 0 0 14px rgba(245, 158, 11, 0.65);
-}
-.k13-round-core {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #14171d;
-  border: 1.5px solid #4b5563;
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9);
-}
-
-/* ============================================================
-   HAZARD ALPAN: Real PNG Overlay Controls (IMG_0367)
-   ============================================================ */
 .dial.dial-alpan {
   background: #0c0d10;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.88);
 }
 .dial.dial-alpan .dial-knurl {
+  position: absolute;
   inset: 0;
+  border-radius: 50%;
   background: repeating-conic-gradient(
     from -4deg,
     #2d3139 0deg 10deg,
     #0e1014 10deg 22.5deg
   );
   border: 1.5px solid rgba(255, 255, 255, 0.14);
+  pointer-events: none;
 }
 .dial.dial-alpan .dial-cap {
+  position: absolute;
   inset: 9%;
+  border-radius: 50%;
   background: radial-gradient(circle at 38% 30%, #24272f 0%, #16181e 58%, #0b0c10 100%);
   border: 1px solid rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+}
+.dial-rotor {
+  position: absolute;
+  inset: 0;
+  transition: transform 0.06s ease-out;
+  pointer-events: none;
 }
 .dial-alpan-bar {
   position: absolute;
@@ -989,97 +662,57 @@ body.gated #app-shell {
   box-shadow: 0 0 4px rgba(255, 255, 255, 0.65);
 }
 
-.alpan-hud-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(24, 27, 34, 0.94) 0%, rgba(11, 13, 17, 0.96) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+/* ============================================================
+   Pnevma Camry Stage & Controller Animations
+   ============================================================ */
+@keyframes camryRoadScroll {
+  from {
+    transform: translateX(-160px);
+  }
+  to {
+    transform: translateX(0px);
+  }
 }
 
-.alpan-png-ptt {
-  position: absolute;
-  border-radius: 8px;
-  background: transparent;
-  border: 1.5px solid transparent;
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
-}
-.alpan-png-ptt.lit {
-  border-color: rgba(239, 43, 36, 0.85);
-  background: rgba(239, 43, 36, 0.16);
-  box-shadow: 0 0 18px rgba(239, 43, 36, 0.65);
+@keyframes camryWheelSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
 }
 
-.alpan-png-led {
-  position: absolute;
-  aspect-ratio: 1 / 1;
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  transition: background 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;
-}
-.alpan-png-led.dim {
-  background: rgba(28, 7, 7, 0.88);
-  border: 1px solid rgba(90, 18, 18, 0.7);
-}
-.alpan-png-led.lit {
-  background: radial-gradient(circle at 42% 38%, #ff9999 0%, #ef2b24 55%, #b91c1c 100%);
-  box-shadow:
-    0 0 12px 3px rgba(239, 43, 36, 0.95),
-    0 0 4px #ffffff;
+@keyframes airMistBurst {
+  0% {
+    opacity: 0.72;
+    transform: scaleX(0.45) scaleY(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1.75) scaleY(1.25);
+  }
 }
 
-.alpan-png-key {
-  position: absolute;
-  border-radius: 8px;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: transform 0.06s ease, background 0.08s ease, box-shadow 0.08s ease;
-}
-.alpan-png-key:active,
-.alpan-png-key.pressed {
-  transform: translateY(2px) scale(0.96);
-  background: rgba(0, 0, 0, 0.18);
-  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.55);
-}
-.alpan-png-key.man-lit {
-  background: rgba(20, 184, 166, 0.35);
-  box-shadow: 0 0 16px rgba(45, 212, 191, 0.8);
-}
-.alpan-png-key.horn-lit {
-  background: rgba(239, 68, 68, 0.38);
-  box-shadow: 0 0 18px rgba(239, 68, 68, 0.85);
+.camry-road-track {
+  animation: camryRoadScroll var(--road-dur, 0.6s) linear infinite;
+  will-change: transform;
 }
 
-.alpan-png-hit {
-  position: absolute;
-  background: transparent;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  touch-action: manipulation;
+.camry-wheel-rotor {
+  animation: camryWheelSpin var(--wheel-dur, 0.36s) linear infinite;
+  will-change: transform;
 }
 
-@media (max-width: 390px) {
-  .sgu-chassis { padding: 8px; }
-  .sgu-inner-frame { padding: 8px 7px 8px; }
-  .dial-stage.dial-sm { width: 90px; height: 90px; }
-  .dial-stage.dial-lg { width: 88px; height: 88px; }
-  .dial.dial-sm { width: 72px; height: 72px; }
-  .dial.dial-lg { width: 82px; height: 82px; }
-  .dial-tick { transform-origin: 50% 43px; }
-  .sgu-mode-arena { height: 158px; }
-  .arc-mode-btn { font-size: 10.5px; padding: 3px 4px; }
-  .hw-white-key { height: 66px; }
-  .k13-key { min-height: 62px; }
-  .k13-recessed-btn { width: 56px; height: 54px; }
+.pnevma-air-mist {
+  animation: airMistBurst 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .camry-road-track,
+  .camry-wheel-rotor,
+  .pnevma-air-mist {
+    animation: none !important;
+  }
 }
 
