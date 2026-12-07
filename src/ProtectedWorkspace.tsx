@@ -979,7 +979,7 @@ export default function ProtectedWorkspace({
     [vipUrl, userId, vipCode]
   );
 
-  const renderHazard7007Console = () => (
+  const renderHazard7007Console = (opts?: { compact?: boolean }) => (
     <Hazard7007Console
       powered={engineSnap.powered}
       sounding={engineSnap.sounding}
@@ -996,6 +996,7 @@ export default function ProtectedWorkspace({
       speaker={silverSpeaker}
       manSharp={hazardManSharp}
       flags={enabledFlags}
+      compact={opts?.compact ?? false}
       onVolumeChange={handleVolumeChange}
       onSelectMode={handleSelectMode}
       onManDown={onManDown}
@@ -1243,7 +1244,9 @@ export default function ProtectedWorkspace({
               <div className="panel-surface p-4 flex-1 flex flex-col justify-between gap-3">
                 <div className="w-full max-w-[390px] mx-auto my-auto">
                   <ScaledSguMirror baseWidth={400}>
-                    {sguSystem === 'elina' ? renderHazard7007Console() : renderActiveSguConsole()}
+                    {sguSystem === 'elina' || sguSystem === 'hazard'
+                      ? renderHazard7007Console({ compact: true })
+                      : renderActiveSguConsole()}
                   </ScaledSguMirror>
                 </div>
 
@@ -1259,7 +1262,7 @@ export default function ProtectedWorkspace({
 
             {/* Right Half: Original 17-Button Air Suspension Remote (Same Top/Bottom Level & Proportions) */}
             <div className="flex flex-col h-full">
-              <PnevmaPanel ctrl={pnevmaCtrl} onHaptic={triggerHaptic} cockpit />
+              <PnevmaPanel ctrl={pnevmaCtrl} onHaptic={triggerHaptic} cockpit hideTelemetry />
             </div>
           </div>
         </div>
@@ -1431,9 +1434,11 @@ export default function ProtectedWorkspace({
             >
               <CamryStage ctrl={pnevmaCtrl} />
               <div className="grid grid-cols-2 gap-2 items-stretch">
-                <div className="panel-surface p-2 flex flex-col justify-between gap-2 min-w-0">
-                  <div className="my-auto w-full">
-                    <ScaledSguMirror baseWidth={340}>{renderHazard7007Console()}</ScaledSguMirror>
+                <div className="panel-surface p-2 flex flex-col justify-center gap-2.5 min-w-0">
+                  <div className="w-full">
+                    <ScaledSguMirror baseWidth={330}>
+                      {renderHazard7007Console({ compact: true })}
+                    </ScaledSguMirror>
                   </div>
                   <button
                     type="button"
@@ -1444,7 +1449,13 @@ export default function ProtectedWorkspace({
                   </button>
                 </div>
                 <div className="min-w-0 flex flex-col">
-                  <PnevmaPanel ctrl={pnevmaCtrl} onHaptic={triggerHaptic} compact cockpit />
+                  <PnevmaPanel
+                    ctrl={pnevmaCtrl}
+                    onHaptic={triggerHaptic}
+                    compact
+                    cockpit
+                    hideTelemetry
+                  />
                 </div>
               </div>
             </section>
@@ -2057,8 +2068,8 @@ export default function ProtectedWorkspace({
           </div>
         </div>
 
-        {/* Global Persistent Footer */}
-        <footer className="mt-8 pt-4 border-t border-white/10 flex justify-center">
+        {/* Global Persistent Footer (hidden on mobile where bottom-dock & header carry branding) */}
+        <footer className="hidden lg:flex mt-8 pt-4 border-t border-white/10 justify-center">
           <BrandWatermark compact flags={enabledFlags} />
         </footer>
       </div>

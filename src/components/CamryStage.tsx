@@ -991,14 +991,14 @@ export const CamryStage: React.FC<CamryStageProps> = ({ ctrl }) => {
       </div>
 
       {/* Larger Viewport: Layered Real Camry Body + Concentric Wheels + Forward City Highway */}
-      <div className="relative w-full h-[215px] sm:h-[260px] lg:h-[295px] overflow-hidden bg-[#06080d]">
+      <div className="relative w-full h-[195px] sm:h-[250px] lg:h-[290px] overflow-hidden bg-[#06080d]">
         <canvas
           ref={canvasRef}
           className="w-full h-full block"
           aria-label="Послойная модель Toyota Camry с отдельными вращающимися колёсами и ночным городом"
         />
-        <div className="absolute inset-x-0 bottom-1.5 text-center pointer-events-none">
-          <span className="text-[10px] font-hardware tracking-[0.22em] text-white/30 uppercase">
+        <div className="absolute top-2 right-3 text-right pointer-events-none">
+          <span className="text-[9.5px] font-hardware tracking-[0.2em] text-white/25 uppercase">
             ALPAN HAZARD
           </span>
         </div>

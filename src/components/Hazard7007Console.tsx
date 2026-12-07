@@ -41,6 +41,7 @@ interface Hazard7007ConsoleProps {
   onSpeakerChange: (speaker: SilverSpeaker) => void;
   onManSharpChange: (sharp: boolean) => void;
   onPickRadioFile: () => void;
+  compact?: boolean;
 }
 
 const H7_DIAL_MODES: Array<{
@@ -129,6 +130,7 @@ export const Hazard7007Console: React.FC<Hazard7007ConsoleProps> = ({
   onSpeakerChange,
   onManSharpChange,
   onPickRadioFile,
+  compact = false,
 }) => {
   const [imgSrc, setImgSrc] = useState(H7_REL_SRC);
 
@@ -355,10 +357,12 @@ export const Hazard7007Console: React.FC<Hazard7007ConsoleProps> = ({
         </div>
         </div>
 
-        {/* Full-URL Watermark Cleanly Beneath Chassis */}
-        <div className="absolute inset-x-1 bottom-0 z-20 flex justify-center">
-          <SguWatermarkOverlay compact />
-        </div>
+        {/* Compact Watermark Beneath Chassis (hidden in side-by-side Pnevma view to keep layout clean) */}
+        {!compact && (
+          <div className="absolute inset-x-1 bottom-0 z-20 flex justify-center">
+            <SguWatermarkOverlay compact />
+          </div>
+        )}
       </div>
 
       {/* Optional RADIO Track Picker */}
@@ -378,74 +382,77 @@ export const Hazard7007Console: React.FC<Hazard7007ConsoleProps> = ({
         </div>
       )}
 
-      {/* Compact Speaker Profile & MAN Tone Strip */}
-      <div className="max-w-[440px] mx-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <div className="hazard-seg-track flex items-center justify-between gap-1 px-1.5">
-          <button
-            type="button"
-            onClick={() => cycleSpeaker(-1)}
-            aria-label="Предыдущий профиль звука"
-            className="w-7 h-7 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-[var(--acc)] flex items-center justify-center cursor-pointer active:scale-95"
-          >
-            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-          </button>
-          <span className="text-[11px] font-medium text-white truncate">
-            <span className="text-[var(--dim)] mr-1">Звук:</span>
-            {activeSpeakerLabel}
-          </span>
-          <button
-            type="button"
-            onClick={() => cycleSpeaker(1)}
-            aria-label="Следующий профиль звука"
-            className="w-7 h-7 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-[var(--acc)] flex items-center justify-center cursor-pointer active:scale-95"
-          >
-            <ChevronRight className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
+      {/* Full Profile / MAN / Flags / Links (only in standalone Siren view, hidden in Twin Pnevma view) */}
+      {!compact && (
+        <>
+          <div className="max-w-[440px] mx-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="hazard-seg-track flex items-center justify-between gap-1 px-1.5">
+              <button
+                type="button"
+                onClick={() => cycleSpeaker(-1)}
+                aria-label="Предыдущий профиль звука"
+                className="w-7 h-7 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-[var(--acc)] flex items-center justify-center cursor-pointer active:scale-95"
+              >
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <span className="text-[11px] font-medium text-white truncate">
+                <span className="text-[var(--dim)] mr-1">Звук:</span>
+                {activeSpeakerLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => cycleSpeaker(1)}
+                aria-label="Следующий профиль звука"
+                className="w-7 h-7 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-[var(--acc)] flex items-center justify-center cursor-pointer active:scale-95"
+              >
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
 
-        <div className="hazard-seg-track grid grid-cols-2 gap-1">
-          <button
-            type="button"
-            onClick={() => onManSharpChange(false)}
-            aria-pressed={!manSharp}
-            className={`hazard-seg-btn !min-h-[32px] !text-[11px] ${!manSharp ? 'active-gold' : ''}`}
-          >
-            MAN Оригинал
-          </button>
-          <button
-            type="button"
-            onClick={() => onManSharpChange(true)}
-            aria-pressed={manSharp}
-            className={`hazard-seg-btn !min-h-[32px] !text-[11px] ${manSharp ? 'active-amber' : ''}`}
-          >
-            MAN Аналог
-          </button>
-        </div>
-      </div>
+            <div className="hazard-seg-track grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                onClick={() => onManSharpChange(false)}
+                aria-pressed={!manSharp}
+                className={`hazard-seg-btn !min-h-[32px] !text-[11px] ${!manSharp ? 'active-gold' : ''}`}
+              >
+                MAN Оригинал
+              </button>
+              <button
+                type="button"
+                onClick={() => onManSharpChange(true)}
+                aria-pressed={manSharp}
+                className={`hazard-seg-btn !min-h-[32px] !text-[11px] ${manSharp ? 'active-amber' : ''}`}
+              >
+                MAN Аналог
+              </button>
+            </div>
+          </div>
 
-      {/* Flags & Full Inline Links Below Console */}
-      <div className="max-w-[440px] mx-auto flex flex-wrap items-center justify-between gap-2 px-1 pt-1">
-        <RegionFlags compact flags={flags} />
-        <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-0.5 text-[11px]">
-          <a
-            href={SITE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-medium text-[var(--dim)] hover:underline no-underline whitespace-nowrap"
-          >
-            {SITE_URL}
-          </a>
-          <a
-            href={TELEGRAM_CHANNEL_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-medium text-[var(--acc)] hover:underline no-underline whitespace-nowrap"
-          >
-            <TelegramIcon className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
-            <span>{TELEGRAM_CHANNEL_URL}</span>
-          </a>
-        </div>
-      </div>
+          <div className="max-w-[440px] mx-auto flex flex-wrap items-center justify-between gap-2 px-1 pt-1">
+            <RegionFlags compact flags={flags} />
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] sm:text-[11px] min-w-0">
+              <a
+                href={SITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-[var(--dim)] hover:underline no-underline whitespace-nowrap"
+              >
+                {SITE_URL}
+              </a>
+              <a
+                href={TELEGRAM_CHANNEL_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-[var(--acc)] hover:underline no-underline whitespace-nowrap"
+              >
+                <TelegramIcon className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+                <span>{TELEGRAM_CHANNEL_URL}</span>
+              </a>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 };

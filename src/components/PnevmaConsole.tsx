@@ -307,6 +307,7 @@ interface PnevmaPanelProps {
   onHaptic: (pattern?: number | number[]) => void;
   compact?: boolean;
   cockpit?: boolean;
+  hideTelemetry?: boolean;
 }
 
 export const PnevmaPanel: React.FC<PnevmaPanelProps> = ({
@@ -314,6 +315,7 @@ export const PnevmaPanel: React.FC<PnevmaPanelProps> = ({
   onHaptic,
   compact = false,
   cockpit = false,
+  hideTelemetry = false,
 }) => {
   const pointerOwnerRef = useRef<Map<number, PnevmaButtonId>>(new Map());
 
@@ -395,70 +397,72 @@ export const PnevmaPanel: React.FC<PnevmaPanelProps> = ({
 
   return (
     <div className={cockpit ? 'h-full flex flex-col gap-3' : 'space-y-3'}>
-      {/* Compact Live Air Suspension Telemetry Strip */}
-      <div
-        className={`instrument-lcd ${
-          compact ? 'px-2.5 py-2' : 'px-4 py-3'
-        } flex items-center justify-between gap-2 shrink-0`}
-      >
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
+      {/* Optional Live Air Suspension Telemetry Strip (hidden when hideTelemetry is set) */}
+      {!hideTelemetry && (
+        <div
+          className={`instrument-lcd ${
+            compact ? 'px-2.5 py-2' : 'px-4 py-3'
+          } flex items-center justify-between gap-2 shrink-0`}
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
+                  ctrl.pressedId || ctrl.backlightOn ? 'bg-[var(--acc)]' : 'bg-white/25'
+                }`}
+                aria-hidden="true"
+              />
+              <span
+                className={`${
+                  compact ? 'text-[9.5px]' : 'text-[11px]'
+                } uppercase tracking-[0.1em] font-medium text-white truncate`}
+              >
+                {ctrl.statusLabel}
+              </span>
+            </div>
+            <div className={`mt-1.5 grid grid-cols-4 ${compact ? 'gap-1.5' : 'gap-2 max-w-[250px]'}`}>
+              {(
+                [
+                  ['ПЛ', ctrl.levels.fl],
+                  ['ПП', ctrl.levels.fr],
+                  ['ЗЛ', ctrl.levels.rl],
+                  ['ЗП', ctrl.levels.rr],
+                ] as const
+              ).map(([tag, val]) => (
+                <div key={tag} className="space-y-0.5">
+                  <div
+                    className={`flex items-center justify-between ${
+                      compact ? 'text-[8.5px]' : 'text-[10px]'
+                    } text-[var(--dim)]`}
+                  >
+                    <span>{tag}</span>
+                    <span className="mono-nums text-white">{val}%</span>
+                  </div>
+                  <div className="h-[3px] rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[var(--acc)] transition-all duration-100"
+                      style={{ width: `${val}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col items-end shrink-0">
             <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
-                ctrl.pressedId || ctrl.backlightOn ? 'bg-[var(--acc)]' : 'bg-white/25'
-              }`}
-              aria-hidden="true"
-            />
-            <span
-              className={`${
-                compact ? 'text-[9.5px]' : 'text-[11px]'
-              } uppercase tracking-[0.1em] font-medium text-white truncate`}
+              className={`font-display mono-nums ${
+                compact ? 'text-sm' : 'text-xl'
+              } font-light text-white`}
             >
-              {ctrl.statusLabel}
+              {ctrl.avgPsi} PSI
+            </span>
+            <span className={`${compact ? 'text-[9px]' : 'text-[11px]'} text-[var(--acc)]`}>
+              {ctrl.headlightsOn ? 'Фары вкл' : 'Фары выкл'}
             </span>
           </div>
-          <div className={`mt-1.5 grid grid-cols-4 ${compact ? 'gap-1' : 'gap-2 max-w-[250px]'}`}>
-            {(
-              [
-                ['ПЛ', ctrl.levels.fl],
-                ['ПП', ctrl.levels.fr],
-                ['ЗЛ', ctrl.levels.rl],
-                ['ЗП', ctrl.levels.rr],
-              ] as const
-            ).map(([tag, val]) => (
-              <div key={tag} className="space-y-0.5">
-                <div
-                  className={`flex items-center justify-between ${
-                    compact ? 'text-[8.5px]' : 'text-[10px]'
-                  } text-[var(--dim)]`}
-                >
-                  <span>{tag}</span>
-                  <span className="mono-nums text-white">{val}%</span>
-                </div>
-                <div className="h-[3px] rounded-full bg-white/10 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-[var(--acc)] transition-all duration-100"
-                    style={{ width: `${val}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
         </div>
-
-        <div className="flex flex-col items-end shrink-0">
-          <span
-            className={`font-display mono-nums ${
-              compact ? 'text-sm' : 'text-xl'
-            } font-light text-white`}
-          >
-            {ctrl.avgPsi} PSI
-          </span>
-          <span className={`${compact ? 'text-[9px]' : 'text-[11px]'} text-[var(--acc)]`}>
-            {ctrl.headlightsOn ? 'Фары вкл' : 'Фары выкл'}
-          </span>
-        </div>
-      </div>
+      )}
 
       {/* Original 17-Button Physical Remote Housing (IMG_0425_79b6fe0d.PNG) */}
       <div
@@ -469,9 +473,9 @@ export const PnevmaPanel: React.FC<PnevmaPanelProps> = ({
         <div
           className={`relative w-full ${
             compact
-              ? 'max-w-[168px] pb-6'
+              ? 'max-w-[144px]'
               : cockpit
-                ? 'max-w-[238px] pb-8'
+                ? 'max-w-[235px]'
                 : 'max-w-[300px] sm:max-w-[320px] pb-9'
           } select-none`}
         >
@@ -528,9 +532,11 @@ export const PnevmaPanel: React.FC<PnevmaPanelProps> = ({
             </div>
           </div>
 
-          <div className="absolute inset-x-1 bottom-0 z-20 flex justify-center">
-            <SguWatermarkOverlay compact />
-          </div>
+          {!compact && !cockpit && (
+            <div className="absolute inset-x-1 bottom-0 z-20 flex justify-center">
+              <SguWatermarkOverlay compact />
+            </div>
+          )}
         </div>
       </div>
     </div>

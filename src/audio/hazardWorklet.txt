@@ -35,19 +35,25 @@
       yelp: { lo: 560, hi: 1765, cycle: 0.315, upFrac: 0.5, mode: 'yelp' },
       hilo: { lo: 660, hi: 1110, half: 0.47 },
       phaser: { lo: 545, hi: 1755, cycle: 0.064, upFrac: 0.5, mode: 'pulsar' },
+      manHarmLo: [1.0, 0.20, 0.85, 0.17, 0.12, 0.05],
+      manHarmMid: [1.0, 0.38, 0.76, 0.11, 0.13, 0.04],
+      manHarmHi: [1.0, 0.032, 0.022, 0.006, 0.0, 0.0],
+      manFLo: 600,
+      manFMid: 900,
+      manFHi: 1165,
       man: {
-        lo: 510,
-        start: 510,
-        hi: 1780,
+        lo: 500,
+        start: 500,
+        hi: 1765,
         floor: 360,
-        climbHzPerSec: 780,
-        fallHzPerSec: 740,
-        sharpClimbHzPerSec: 1550,
-        sharpFallHzPerSec: 980,
-        rampSec: 1.75,
-        sharpRampSec: 0.82,
-        coastSec: 2.35,
-        pumpFloor: 580,
+        climbHzPerSec: 525,
+        fallHzPerSec: 495,
+        sharpClimbHzPerSec: 635,
+        sharpFallHzPerSec: 585,
+        rampSec: 2.35,
+        sharpRampSec: 1.95,
+        coastSec: 2.4,
+        pumpFloor: 500,
       },
     },
     hazard_alpan: {
@@ -57,6 +63,12 @@
       harmHi: [1.0, 0.095, 0.014, 0.002, 0.0, 0.0],
       fLoHarm: 700,
       fHiHarm: 1350,
+      manHarmLo: [1.0, 0.19, 0.80, 0.15, 0.11, 0.04],
+      manHarmMid: [1.0, 0.34, 0.70, 0.10, 0.11, 0.035],
+      manHarmHi: [1.0, 0.04, 0.024, 0.006, 0.0, 0.0],
+      manFLo: 590,
+      manFMid: 890,
+      manFHi: 1150,
       hornMode: 'steady_horn',
       hornLo: 745,
       hornHi: 690,
@@ -80,18 +92,18 @@
       hilo: { lo: 565, hi: 775, half: 0.44 },
       phaser: { lo: 880, hi: 1210, cycle: 0.085, upFrac: 0.5, mode: 'pulsar' },
       man: {
-        lo: 480,
-        start: 480,
-        hi: 1560,
-        floor: 340,
-        climbHzPerSec: 720,
-        fallHzPerSec: 690,
-        sharpClimbHzPerSec: 1450,
-        sharpFallHzPerSec: 920,
-        rampSec: 1.65,
-        sharpRampSec: 0.75,
-        coastSec: 2.1,
-        pumpFloor: 540,
+        lo: 500,
+        start: 500,
+        hi: 1740,
+        floor: 350,
+        climbHzPerSec: 510,
+        fallHzPerSec: 480,
+        sharpClimbHzPerSec: 615,
+        sharpFallHzPerSec: 565,
+        rampSec: 2.35,
+        sharpRampSec: 1.95,
+        coastSec: 2.4,
+        pumpFloor: 500,
       },
     },
     elina: {
@@ -241,6 +253,31 @@
       const t = (hz - mid) / Math.max(1, hi - mid);
       for (let i = 0; i < 6; i++) {
         out[i] = spec.harmMid[i] + (spec.harmHi[i] - spec.harmMid[i]) * t;
+      }
+    }
+  }
+
+  function interpManHarmonics(spec, hz, out) {
+    if (!spec.manHarmLo) {
+      interpHarmonics(spec, hz, out);
+      return;
+    }
+    const lo = spec.manFLo;
+    const mid = spec.manFMid;
+    const hi = spec.manFHi;
+    if (hz <= lo) {
+      for (let i = 0; i < 6; i++) out[i] = spec.manHarmLo[i];
+    } else if (hz >= hi) {
+      for (let i = 0; i < 6; i++) out[i] = spec.manHarmHi[i];
+    } else if (hz < mid) {
+      const t = (hz - lo) / Math.max(1, mid - lo);
+      for (let i = 0; i < 6; i++) {
+        out[i] = spec.manHarmLo[i] + (spec.manHarmMid[i] - spec.manHarmLo[i]) * t;
+      }
+    } else {
+      const t = (hz - mid) / Math.max(1, hi - mid);
+      for (let i = 0; i < 6; i++) {
+        out[i] = spec.manHarmMid[i] + (spec.manHarmHi[i] - spec.manHarmMid[i]) * t;
       }
     }
   }
@@ -451,9 +488,9 @@
       // Smooth horn driver swell at MAN onset + gentle damper on release
       this.kManOn = k(0.032);
       this.kManOff = k(0.055);
-      // Sharp MAN onset & sharp MAN cutoff (default on STANDBY)
-      this.kManOnSharp = k(0.003);
-      this.kManOffSharp = k(0.008);
+      // Sharp MAN onset & dry crisp cutoff (zero echo tail, matches video)
+      this.kManOnSharp = k(0.0025);
+      this.kManOffSharp = k(0.0055);
       this.kHornOn = k(0.005);
       this.kHornOff = k(0.020);
       this.kMute = k(0.006);
@@ -479,10 +516,10 @@
       configureChain(
         this.manChain,
         this.sr,
-        spec.sirenHpHz,
-        spec.sirenPeakHz,
-        spec.sirenPeakQ,
-        spec.sirenPeakDb,
+        Math.max(240, spec.sirenHpHz),
+        spec.manHarmLo ? 1750 : spec.sirenPeakHz,
+        spec.manHarmLo ? 0.85 : spec.sirenPeakQ,
+        spec.manHarmLo ? 3.2 : spec.sirenPeakDb,
         spec.sirenLpHz
       );
       configureChain(
@@ -677,7 +714,8 @@
 
       if (newTapEvent) {
         this.manHoldTime = 0;
-        const isRapidPump = this.manWasHeld || this.manTimeSinceRelease < 0.78;
+        const memoryWindowSec = spec.manHarmLo ? 2.1 : 0.9;
+        const isRapidPump = this.manWasHeld || this.manTimeSinceRelease < memoryWindowSec;
         if (!isRapidPump || this.mf < tailFloor) {
           // Fresh onset straight from base frequency bounds.lo after pause
           this.mf = bounds.lo;
@@ -685,10 +723,12 @@
           this.manDipRemaining = 0;
           this.melodyT = 0;
         } else {
-          // Rapid millisecond pumping: retain pitch memory and increment Hz per tap along manDir
+          // Tap memory: keep exact pitch/direction and step smoothly forward per tap like the hardware unit
           this.mf = Math.max(lo, Math.min(hi, this.mf));
           if (this.melodyIsSweep) {
-            const tapStepHz = Math.max(55, (hi - lo) * 0.068) * speed;
+            const tapStepHz = spec.manHarmLo
+              ? 48 * speed
+              : Math.max(50, (hi - lo) * 0.055) * speed;
             if (this.manDir >= 0) {
               this.mf += tapStepHz;
               if (this.mf >= hi - 0.5) {
@@ -878,11 +918,13 @@
             this.manEnv = 0;
             manHzOut = this.mf;
           }
-          if (this.manTimeSinceRelease >= 1.2) {
+          const holdMemoryLimit = spec.manHarmLo ? 2.4 : 1.2;
+          const driftDelay = spec.manHarmLo ? 1.85 : 0.65;
+          if (this.manTimeSinceRelease >= holdMemoryLimit) {
             this.mf = lo;
             this.manDir = 1;
-          } else if (this.manTimeSinceRelease >= 0.55 && this.mf > lo) {
-            this.mf = Math.max(lo, this.mf - 1200 * dt);
+          } else if (this.manTimeSinceRelease >= driftDelay && this.mf > lo) {
+            this.mf = Math.max(lo, this.mf - 900 * dt);
             if (this.mf <= lo + 0.5) {
               this.mf = lo;
               this.manDir = 1;
@@ -950,7 +992,7 @@
           this.manPh += dtM;
           if (this.manPh >= 1) this.manPh -= Math.floor(this.manPh);
 
-          interpHarmonics(spec, manHzOut, this.manHarms);
+          interpManHarmonics(spec, manHzOut, this.manHarms);
           const rawMan = renderHornWave(this.manPh, manHzOut, sr, this.manHarms);
           const drive = spec.preDrive + (isAnalogMan ? 0.14 : 0);
           const shapedMan = Math.tanh(rawMan * drive) / Math.tanh(drive);

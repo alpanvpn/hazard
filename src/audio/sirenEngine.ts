@@ -499,13 +499,13 @@ export class SirenAudioEngine {
     this.speakerLp.Q.value = 0.65;
 
     this.dryGain = ctx.createGain();
-    this.dryGain.gain.value = 0.84;
+    this.dryGain.gain.value = 1.0;
 
-    // Street acoustics / short outdoor reverb (Decay 0.65s, Wet 20%)
+    // Optional cabinet convolver kept muted (0%) so MAN/HORN/sirens have zero unwanted echo
     this.cabinetConvolver = ctx.createConvolver();
-    this.cabinetConvolver.buffer = this.createCabinetImpulse(ctx, 0.65);
+    this.cabinetConvolver.buffer = this.createCabinetImpulse(ctx, 0.25);
     this.cabinetWet = ctx.createGain();
-    this.cabinetWet.gain.value = 0.20;
+    this.cabinetWet.gain.value = 0;
 
     this.delayNode = ctx.createDelay(1.0);
     this.delayNode.delayTime.value = 0.19;

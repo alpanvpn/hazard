@@ -197,9 +197,9 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
     : `РЕЖИМ ${MODE_TEXT[mode]}`;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Compact HUD Strip for status, MAN/WOLF switch, Radio pick, and Settings */}
-      <div className="alpan-hud-bar max-w-[384px] mx-auto">
+      <div className="alpan-hud-bar max-w-[360px] mx-auto">
         <div className="flex items-center gap-2 min-w-0">
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
@@ -242,8 +242,8 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
         </div>
       </div>
 
-      {/* Exact PNG Hardware Unit — Larger Mobile Viewport Fit */}
-      <div className="relative w-full max-w-[376px] sm:max-w-[392px] mx-auto pb-9 select-none">
+      {/* Exact PNG Hardware Unit — Balanced Handheld Scale */}
+      <div className="relative w-full max-w-[232px] sm:max-w-[254px] mx-auto pb-8 select-none">
         <div className="relative w-full aspect-[760/1480] overflow-hidden drop-shadow-[0_20px_36px_rgba(0,0,0,0.85)]">
           <div
             className="absolute"
@@ -402,13 +402,13 @@ export const HazardAlpanConsole: React.FC<HazardAlpanConsoleProps> = ({
         </div>
 
         {/* Full-URL Watermark Cleanly Beneath Alpan Chassis (zero logo overlap) */}
-        <div className="absolute inset-x-1 bottom-0 z-20 flex justify-center">
+        <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center">
           <SguWatermarkOverlay compact />
         </div>
       </div>
 
       {/* Dedicated Momentary PULSAR Trigger + Compact Region Flags + Full Links Below Console */}
-      <div className="space-y-2.5 max-w-[384px] mx-auto px-1">
+      <div className="space-y-2.5 max-w-[360px] mx-auto px-1">
         <div className="flex items-center justify-between gap-3">
           <button
             type="button"
