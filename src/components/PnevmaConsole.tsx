@@ -473,7 +473,7 @@ export const PnevmaPanel: React.FC<PnevmaPanelProps> = ({
         <div
           className={`relative w-full ${
             compact
-              ? 'max-w-[144px]'
+              ? 'max-w-[144px] sm:max-w-[205px]'
               : cockpit
                 ? 'max-w-[235px]'
                 : 'max-w-[300px] sm:max-w-[320px] pb-9'

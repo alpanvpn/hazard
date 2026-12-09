@@ -627,13 +627,7 @@ export default function ProtectedWorkspace({
   const goToSettings = useCallback(() => {
     triggerHaptic(8);
     setActiveTab('settings');
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-      scrollPageToTop();
-    } else {
-      window.requestAnimationFrame(() => {
-        settingsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    }
+    scrollPageToTop();
   }, [scrollPageToTop, triggerHaptic]);
 
   const handleCopyUserId = async () => {
@@ -1142,11 +1136,11 @@ export default function ProtectedWorkspace({
 
       <div className="bg-mesh" aria-hidden="true" />
 
-      {/* Main Application Shell */}
+      {/* Main Application Shell (Unified Tabbed Layout for Mobile & Desktop) */}
       <div
         id="app-shell"
         data-sgu={sguSystem}
-        className="relative z-10 min-h-dvh mx-auto w-full max-w-6xl px-2.5 sm:px-6 pt-[calc(env(safe-area-inset-top)+14px)] pb-[calc(92px+env(safe-area-inset-bottom))] lg:pb-10"
+        className="relative z-10 min-h-dvh mx-auto w-full max-w-5xl px-2.5 sm:px-6 pt-[calc(env(safe-area-inset-top)+14px)] pb-[calc(96px+env(safe-area-inset-bottom))]"
       >
         {/* Expressive Glass Header */}
         <header className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-4 gap-y-2 mb-5 pb-4 border-b border-white/10">
@@ -1201,16 +1195,17 @@ export default function ProtectedWorkspace({
           </div>
         </header>
 
-        {/* Desktop Cockpit: Top Camry Stage + Equal-Sized Twin Remotes Side-by-Side (Left = Active SGU, Right = Pnevma) */}
-        <div className="hidden lg:block space-y-5 mb-8">
-          <CamryStage ctrl={pnevmaCtrl} />
-
-          <div className="grid grid-cols-2 gap-6 items-stretch max-w-[920px] mx-auto">
-            {/* Left Half: Active SGU Console (Matched Width & Height) */}
-            <div className="flex flex-col gap-3 h-full">
-              <div className="instrument-lcd px-4 py-3 flex items-center justify-between gap-3 shrink-0">
+        {/* Unified Tabbed Workspace (Same Clean Tab Experience on Desktop & Mobile) */}
+        <div className="space-y-6">
+          {/* Tab 1 ('siren'): Active SGU + LCD + Stop All + Voice DPS */}
+          <section
+            aria-label="Пульт сирены"
+            className={activeTab === 'siren' ? 'block max-w-xl mx-auto space-y-5' : 'hidden'}
+          >
+            {sguSystem !== 'hazard_alpan' && (
+              <div className="instrument-lcd px-4 py-3.5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-[11px] uppercase tracking-[0.12em] text-[var(--dim)] truncate flex items-center gap-2 m-0">
+                  <p className="text-[11px] uppercase tracking-[0.14em] text-[var(--dim)] truncate flex items-center gap-2 m-0">
                     <span
                       className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                         engineSnap.powered ? 'bg-[var(--acc)]' : 'bg-white/25'
@@ -1221,8 +1216,8 @@ export default function ProtectedWorkspace({
                       {activePhraseMeta ? `Голос · ${activePhraseMeta.label}` : displayStatus.subtitle}
                     </span>
                   </p>
-                  <div className="flex items-baseline gap-2.5 mt-1">
-                    <span className="font-hardware text-lg sm:text-xl tracking-tight text-white truncate">
+                  <div className="flex items-baseline gap-3 mt-1">
+                    <span className="font-hardware text-2xl tracking-tight text-white truncate">
                       {displayStatus.title}
                     </span>
                     <LiveHzReadout powered={engineSnap.powered} subscribe={subscribeTelemetry} />
@@ -1235,92 +1230,22 @@ export default function ProtectedWorkspace({
                     volume={volume}
                     subscribe={subscribeTelemetry}
                   />
-                  <span className="mono-nums text-[11px] font-light text-[var(--dim)] block mt-1">
+                  <span className="mono-nums text-xs font-light text-[var(--dim)] block mt-1.5">
                     {engineSnap.powered ? `${Math.round(volume * 100)}%` : 'OFF'}
                   </span>
                 </div>
               </div>
+            )}
 
-              <div className="panel-surface p-4 flex-1 flex flex-col justify-between gap-3">
-                <div className="w-full max-w-[390px] mx-auto my-auto">
-                  <ScaledSguMirror baseWidth={400}>
-                    {sguSystem === 'elina' || sguSystem === 'hazard'
-                      ? renderHazard7007Console({ compact: true })
-                      : renderActiveSguConsole()}
-                  </ScaledSguMirror>
-                </div>
+            {renderActiveSguConsole()}
 
-                <button
-                  type="button"
-                  onClick={handleStopAll}
-                  className="btn-secondary w-full !min-h-[40px] text-xs uppercase tracking-[0.14em]"
-                >
-                  Стоп всё
-                </button>
-              </div>
-            </div>
-
-            {/* Right Half: Original 17-Button Air Suspension Remote (Same Top/Bottom Level & Proportions) */}
-            <div className="flex flex-col h-full">
-              <PnevmaPanel ctrl={pnevmaCtrl} onHaptic={triggerHaptic} cockpit hideTelemetry />
-            </div>
-          </div>
-        </div>
-
-        {/* Workspace Columns Below Cockpit (On Mobile, renders active Tab view) */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-7 items-start">
-          {/* Left Column / Mobile Tab 1 ('siren'): Active SGU + DPS Voice + Free SGUs + Premium Showcase */}
-          <section
-            aria-label="Пульт сирены"
-            className={activeTab === 'siren' ? 'block space-y-6' : 'hidden lg:block space-y-6'}
-          >
-            {/* Mobile-only Active SGU + LCD + Stop All (on Desktop rendered inside Twin Cockpit above) */}
-            <div className="lg:hidden space-y-4">
-              {sguSystem !== 'hazard_alpan' && (
-                <div className="instrument-lcd px-4 py-3.5 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-[11px] uppercase tracking-[0.14em] text-[var(--dim)] truncate flex items-center gap-2 m-0">
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                          engineSnap.powered ? 'bg-[var(--acc)]' : 'bg-white/25'
-                        }`}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">
-                        {activePhraseMeta ? `Голос · ${activePhraseMeta.label}` : displayStatus.subtitle}
-                      </span>
-                    </p>
-                    <div className="flex items-baseline gap-3 mt-1">
-                      <span className="font-hardware text-2xl tracking-tight text-white truncate">
-                        {displayStatus.title}
-                      </span>
-                      <LiveHzReadout powered={engineSnap.powered} subscribe={subscribeTelemetry} />
-                    </div>
-                  </div>
-
-                  <div className="text-right shrink-0">
-                    <LiveLedBar
-                      powered={engineSnap.powered}
-                      volume={volume}
-                      subscribe={subscribeTelemetry}
-                    />
-                    <span className="mono-nums text-xs font-light text-[var(--dim)] block mt-1.5">
-                      {engineSnap.powered ? `${Math.round(volume * 100)}%` : 'OFF'}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {renderActiveSguConsole()}
-
-              <button
-                type="button"
-                onClick={handleStopAll}
-                className="btn-secondary w-full !min-h-[46px] text-xs uppercase tracking-[0.14em]"
-              >
-                Стоп всё
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleStopAll}
+              className="btn-secondary w-full !min-h-[46px] text-xs uppercase tracking-[0.14em]"
+            >
+              Стоп всё
+            </button>
 
             {micStatusMsg && (
               <div className="panel-surface flex items-center justify-between gap-3 px-4 py-3 text-xs text-[var(--acc)]">
@@ -1341,10 +1266,15 @@ export default function ProtectedWorkspace({
               <p className="text-[11px] uppercase tracking-[0.14em] text-[var(--muted)]">
                 Голос ДПС · поверх сирены
               </p>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
                 {DPS_PHRASES.map((phrase, idx) => {
                   const active = engineSnap.activePhrase === phrase.id;
                   const isLast = idx === DPS_PHRASES.length - 1;
+                  const spanCls = isLast
+                    ? 'col-span-2 sm:col-span-3'
+                    : idx >= 3
+                    ? 'col-span-1 sm:col-span-3'
+                    : 'col-span-1 sm:col-span-2';
                   return (
                     <button
                       key={phrase.id}
@@ -1355,9 +1285,9 @@ export default function ProtectedWorkspace({
                       }}
                       aria-label={phrase.full}
                       aria-pressed={active}
-                      className={`siren-btn min-h-[44px] px-3 py-2 text-[13px] whitespace-nowrap truncate ${
-                        isLast ? 'col-span-2 sm:col-span-1' : ''
-                      } ${active ? 'horn-active' : ''}`}
+                      className={`siren-btn min-h-[44px] px-3 py-2 text-[13px] whitespace-nowrap truncate ${spanCls} ${
+                        active ? 'horn-active' : ''
+                      }`}
                     >
                       {phrase.label}
                     </button>
@@ -1366,57 +1296,114 @@ export default function ProtectedWorkspace({
               </div>
             </div>
 
-            {/* Free 4 SGU Selector (Desktop Left Column / Mobile Modes Tab below) */}
-            <div className="hidden lg:block space-y-4">
-              <div className="flex items-baseline justify-between gap-2 px-1">
-                <h2 className="font-display text-xl sm:text-2xl font-medium text-white tracking-tight">
-                  Бесплатные СГУ
-                </h2>
-                <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--muted)]">
-                  4 пульта
-                </span>
-              </div>
-
-              <div className="panel-surface p-5 sm:p-6 space-y-4">
-                <p className="text-[13.5px] text-[var(--dim)] leading-relaxed m-0">
-                  Работают сразу. Выбери пульт — появится сверху слева рядом с пневмой. Сейчас активен{' '}
-                  <span className="font-medium text-white">{sguSpec.name}</span>.
-                </p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {SGU_LIST.map((sys) => {
-                    const selected = sguSystem === sys.id;
-                    return (
-                      <button
-                        key={sys.id}
-                        type="button"
-                        onClick={() => handleSelectSguSystem(sys.id)}
-                        aria-pressed={selected}
-                        className={`siren-btn text-left p-4 flex flex-col justify-between gap-1.5 ${
-                          selected ? 'active' : ''
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 w-full">
-                          <span className="font-hardware text-sm text-white truncate">{sys.name}</span>
-                          {selected && (
-                            <span className="text-[10.5px] uppercase tracking-[0.12em] text-[var(--acc)] shrink-0">
-                              Активен
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-xs font-normal text-[var(--dim)] leading-snug">
-                          {sys.tagline}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Locked Premium SGUs Showcase */}
             <PremiumShowcase
               compact
+              userId={userId}
+              paidReferrals={paidReferrals}
+              vipUnlocked={vipUnlocked}
+              vipUrl={vipLaunchUrl}
+              onGoToSettings={goToSettings}
+              onCopyReferralLink={() => void handleCopyReferralLink()}
+              copiedRefLink={copiedRefLink}
+            />
+          </section>
+
+          {/* Tab 3 ('pnevma'): Camry Stage Top -> Slightly Larger SGU Left + Real Pnevma Right */}
+          <section
+            aria-label="Пневмоподвеска"
+            className={activeTab === 'pnevma' ? 'block max-w-4xl mx-auto space-y-3 sm:space-y-4' : 'hidden'}
+          >
+            <CamryStage ctrl={pnevmaCtrl} />
+            <div className="grid grid-cols-[1.12fr_0.88fr] gap-2 sm:gap-4 items-stretch max-w-[820px] mx-auto">
+              <div className="panel-surface p-2 sm:p-3.5 flex flex-col justify-center gap-2.5 min-w-0">
+                <div className="w-full max-w-[360px] mx-auto">
+                  <ScaledSguMirror baseWidth={292}>
+                    {renderHazard7007Console({ compact: true })}
+                  </ScaledSguMirror>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleStopAll}
+                  className="btn-secondary w-full !min-h-[34px] sm:!min-h-[38px] text-[10px] sm:text-[11px] uppercase tracking-[0.12em]"
+                >
+                  Стоп всё
+                </button>
+              </div>
+              <div className="min-w-0 flex flex-col">
+                <PnevmaPanel
+                  ctrl={pnevmaCtrl}
+                  onHaptic={triggerHaptic}
+                  compact
+                  cockpit
+                  hideTelemetry
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Tab 2 ('modes'): 4 Free SGUs + Locked Premium Showcase */}
+          <section
+            aria-label="Выбор системы СГУ"
+            className={activeTab === 'modes' ? 'block max-w-3xl mx-auto space-y-5' : 'hidden'}
+          >
+            <div className="flex items-baseline justify-between gap-2 px-1">
+              <h2 className="font-display text-xl sm:text-2xl font-medium text-white tracking-tight">
+                Бесплатные СГУ
+              </h2>
+              <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--muted)]">
+                4 пульта
+              </span>
+            </div>
+
+            <div className="panel-surface p-5 sm:p-6 space-y-5">
+              <p className="text-[13.5px] text-[var(--dim)] leading-relaxed">
+                Работают сразу. Выбери пульт — откроется в основном экране. Сейчас активен{' '}
+                <span className="font-medium text-white">{sguSpec.name}</span>.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {SGU_LIST.map((sys) => {
+                  const selected = sguSystem === sys.id;
+                  return (
+                    <button
+                      key={sys.id}
+                      type="button"
+                      onClick={() => handleSelectSguSystem(sys.id)}
+                      aria-pressed={selected}
+                      className={`siren-btn text-left p-4 flex flex-col justify-between gap-1.5 ${
+                        selected ? 'active' : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="font-hardware text-sm text-white truncate">{sys.name}</span>
+                        {selected && (
+                          <span className="text-[10.5px] uppercase tracking-[0.12em] text-[var(--acc)] shrink-0">
+                            Активен
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs font-normal text-[var(--dim)] leading-snug">
+                        {sys.tagline}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('siren');
+                  scrollPageToTop();
+                }}
+                className="btn-primary w-full"
+              >
+                <span>Открыть пульт {sguSpec.shortName}</span>
+                <span aria-hidden="true">↗</span>
+              </button>
+            </div>
+
+            <PremiumShowcase
               userId={userId}
               paidReferrals={paidReferrals}
               vipUnlocked={vipUnlocked}
@@ -1425,118 +1412,12 @@ export default function ProtectedWorkspace({
             />
           </section>
 
-          {/* Right Column on Desktop / Tabbed Views on Mobile */}
-          <div className="space-y-7">
-            {/* Mobile Tab 3 ('pnevma'): Camry Top -> Equal-Sized Left Active SGU + Right Real Pnevma */}
-            <section
-              aria-label="Пневмоподвеска"
-              className={activeTab === 'pnevma' ? 'lg:hidden block space-y-3' : 'hidden'}
-            >
-              <CamryStage ctrl={pnevmaCtrl} />
-              <div className="grid grid-cols-2 gap-2 items-stretch">
-                <div className="panel-surface p-2 flex flex-col justify-center gap-2.5 min-w-0">
-                  <div className="w-full">
-                    <ScaledSguMirror baseWidth={330}>
-                      {renderHazard7007Console({ compact: true })}
-                    </ScaledSguMirror>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleStopAll}
-                    className="btn-secondary w-full !min-h-[34px] text-[10px] uppercase tracking-[0.12em]"
-                  >
-                    Стоп всё
-                  </button>
-                </div>
-                <div className="min-w-0 flex flex-col">
-                  <PnevmaPanel
-                    ctrl={pnevmaCtrl}
-                    onHaptic={triggerHaptic}
-                    compact
-                    cockpit
-                    hideTelemetry
-                  />
-                </div>
-              </div>
-            </section>
-
-            {/* Mobile Tab 2 ('modes'): 4 Free SGUs + Locked Premium Showcase */}
-            <section
-              aria-label="Выбор системы СГУ"
-              className={activeTab === 'modes' ? 'lg:hidden block space-y-5' : 'hidden'}
-            >
-              <div className="flex items-baseline justify-between gap-2 px-1">
-                <h2 className="font-display text-xl sm:text-2xl font-medium text-white tracking-tight">
-                  Бесплатные СГУ
-                </h2>
-                <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--muted)]">
-                  4 пульта
-                </span>
-              </div>
-
-              <div className="panel-surface p-5 sm:p-6 space-y-5">
-                <p className="text-[13.5px] text-[var(--dim)] leading-relaxed">
-                  Работают сразу. Выбери пульт — откроется сверху экрана. Сейчас активен{' '}
-                  <span className="font-medium text-white">{sguSpec.name}</span>.
-                </p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {SGU_LIST.map((sys) => {
-                    const selected = sguSystem === sys.id;
-                    return (
-                      <button
-                        key={sys.id}
-                        type="button"
-                        onClick={() => handleSelectSguSystem(sys.id)}
-                        aria-pressed={selected}
-                        className={`siren-btn text-left p-4 flex flex-col justify-between gap-1.5 ${
-                          selected ? 'active' : ''
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 w-full">
-                          <span className="font-hardware text-sm text-white truncate">{sys.name}</span>
-                          {selected && (
-                            <span className="text-[10.5px] uppercase tracking-[0.12em] text-[var(--acc)] shrink-0">
-                              Активен
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-xs font-normal text-[var(--dim)] leading-snug">
-                          {sys.tagline}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('siren');
-                    scrollPageToTop();
-                  }}
-                  className="btn-primary w-full"
-                >
-                  <span>Открыть пульт {sguSpec.shortName}</span>
-                  <span aria-hidden="true">↗</span>
-                </button>
-              </div>
-
-              <PremiumShowcase
-                userId={userId}
-                paidReferrals={paidReferrals}
-                vipUnlocked={vipUnlocked}
-                vipUrl={vipLaunchUrl}
-                onGoToSettings={goToSettings}
-              />
-            </section>
-
-            {/* Tab 4 / Desktop Right Column: Настройки · Профиль и звук */}
-            <section
-              ref={settingsSectionRef}
-              aria-label="Настройки, профиль и звук"
-              className={activeTab === 'settings' ? 'block space-y-6' : 'hidden lg:block space-y-6'}
-            >
+          {/* Tab 4 ('settings'): Настройки · Профиль и звук */}
+          <section
+            ref={settingsSectionRef}
+            aria-label="Настройки, профиль и звук"
+            className={activeTab === 'settings' ? 'block max-w-3xl mx-auto space-y-6' : 'hidden'}
+          >
               <div className="flex items-baseline justify-between gap-2 px-1">
                 <h2 className="font-display text-xl sm:text-2xl font-medium text-white tracking-tight">
                   Настройки
@@ -2065,19 +1946,17 @@ export default function ProtectedWorkspace({
                 </div>
               </div>
             </section>
-          </div>
         </div>
 
-        {/* Global Persistent Footer (hidden on mobile where bottom-dock & header carry branding) */}
-        <footer className="hidden lg:flex mt-8 pt-4 border-t border-white/10 justify-center">
+        <footer className="mt-8 pt-4 border-t border-white/10 flex justify-center">
           <BrandWatermark compact flags={enabledFlags} />
         </footer>
       </div>
 
-      {/* Compact Mobile Bottom Navigation (4 Open Tabs) */}
+      {/* Unified Fixed Bottom Navigation Bar (4 Tabs on Mobile & Desktop) */}
       <nav
         aria-label="Разделы пульта"
-        className="bottom-dock lg:hidden fixed left-1/2 -translate-x-1/2 bottom-[calc(10px+env(safe-area-inset-bottom))] w-[min(420px,calc(100%-24px))] grid grid-cols-4 p-1.5 rounded-[22px] z-20"
+        className="bottom-dock fixed left-1/2 -translate-x-1/2 bottom-[calc(10px+env(safe-area-inset-bottom))] w-[min(460px,calc(100%-24px))] grid grid-cols-4 p-1.5 rounded-[22px] z-30"
       >
         {(
           [

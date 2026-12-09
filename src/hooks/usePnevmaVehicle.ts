@@ -51,6 +51,7 @@ export function usePnevmaVehicle({ getEngine, onHaptic }: UsePnevmaVehicleArgs) 
   const [currentSpeedKmH, setCurrentSpeedKmH] = useState<number>(0);
 
   const [headlightsOn, setHeadlightsOn] = useState<boolean>(false);
+  const [strobesOn, setStrobesOn] = useState<boolean>(false);
   const [hazardOn, setHazardOn] = useState<boolean>(false);
   const [hazardBlinkPhase, setHazardBlinkPhase] = useState<boolean>(false);
   const [pnevmaMuted, setPnevmaMuted] = useState<boolean>(false);
@@ -483,6 +484,12 @@ export function usePnevmaVehicle({ getEngine, onHaptic }: UsePnevmaVehicleArgs) 
     triggerSound('lights', 'valve_click', { gain: 0.7 });
   }, [onHaptic, triggerSound]);
 
+  const handleToggleStrobes = useCallback(() => {
+    onHaptic(10);
+    setStrobesOn((s) => !s);
+    triggerSound('strobes', 'valve_click', { gain: 0.65 });
+  }, [onHaptic, triggerSound]);
+
   const handleToggleHazard = useCallback(() => {
     onHaptic(10);
     setHazardOn((h) => !h);
@@ -537,6 +544,7 @@ export function usePnevmaVehicle({ getEngine, onHaptic }: UsePnevmaVehicleArgs) 
     targetSpeedKmH,
     currentSpeedKmH,
     headlightsOn,
+    strobesOn,
     hazardOn,
     hazardBlinkPhase,
     pnevmaMuted,
@@ -551,6 +559,7 @@ export function usePnevmaVehicle({ getEngine, onHaptic }: UsePnevmaVehicleArgs) 
     handleSpeedDelta,
     handleSetSpeedPreset,
     handleToggleHeadlights,
+    handleToggleStrobes,
     handleToggleHazard,
     handleToggleMute,
   };

@@ -82,8 +82,8 @@ const PHRASE_IDS: PhraseId[] = [
 const HORN_CLEAN_META: Record<SguSystemId, { key: string; loopStart: number }> = {
   hazard: { key: 'clean/hazard_horn', loopStart: 0.092812 },
   hazard_alpan: { key: 'clean/alpan_horn', loopStart: 0.172222 },
-  elina: { key: 'clean/elina_horn', loopStart: 0.074082 },
-  grach: { key: 'clean/grach_horn', loopStart: 0.03127 },
+  elina: { key: 'clean/elina_horn', loopStart: 0.11 },
+  grach: { key: 'clean/grach_horn', loopStart: 0.12 },
 };
 
 const HORN_SGU_IDS: SguSystemId[] = ['hazard', 'hazard_alpan', 'elina', 'grach'];

@@ -137,13 +137,27 @@ export const PremiumShowcase: React.FC<PremiumShowcaseProps> = ({
               href={TELEGRAM_CHANNEL_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full inline-flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border border-[#38bdf8]/40 bg-[#38bdf8]/10 hover:bg-[#38bdf8]/20 text-xs sm:text-[13px] font-medium text-white no-underline transition-colors"
+              className="group w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-2xl border border-[#38bdf8]/40 bg-[#38bdf8]/[0.10] hover:bg-[#38bdf8]/[0.18] text-white no-underline transition-colors active:scale-[0.99]"
             >
-              <span className="inline-flex items-center gap-2 min-w-0 truncate">
-                <TelegramIcon className="w-4 h-4 text-[#38bdf8] shrink-0" />
-                <span className="truncate">Наш Telegram · @alpanhazard</span>
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[#38bdf8]/15 border border-[#38bdf8]/35 flex items-center justify-center shrink-0">
+                  <TelegramIcon className="w-4.5 h-4.5 text-[#38bdf8]" />
+                </span>
+                <span className="min-w-0 text-left">
+                  <span className="block text-[13.5px] font-semibold text-white leading-tight">
+                    Послушать все звуки в Telegram
+                  </span>
+                  <span className="block text-[11px] text-sky-200/85 mt-0.5 leading-snug">
+                    Канал @alpanhazard — примеры звуков Премиум СГУ
+                  </span>
+                </span>
               </span>
-              <span className="text-amber-300 shrink-0" aria-hidden="true">↗</span>
+              <span
+                className="text-sm font-bold text-amber-300 group-hover:translate-x-0.5 transition-transform shrink-0"
+                aria-hidden="true"
+              >
+                ↗
+              </span>
             </a>
           </div>
         </div>
@@ -155,84 +169,46 @@ export const PremiumShowcase: React.FC<PremiumShowcaseProps> = ({
             <span className="text-emerald-300">DAG 05</span> · и другие
           </span>
           <span className="text-[10.5px] font-medium text-amber-300">
-            {vipUnlocked ? 'Доступ открыт' : 'Только по подписке или TikTok'}
+            {vipUnlocked ? 'Доступ открыт' : 'Выбери любой 1 способ ниже'}
           </span>
         </div>
       </div>
 
-      {/* How to Get Access — 3 Detailed Ways */}
+      {/* How to Get Access — 3 Independent Alternative Ways ("ИЛИ ... ИЛИ ... ИЛИ") */}
       <div className="space-y-3">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-300 m-0">
-          Как открыть Премиум · 3 способа
-        </p>
-        <ol className="space-y-3 text-[13.5px] text-white/80 leading-relaxed list-none m-0 p-0">
-          <li className="flex items-start gap-2.5">
-            <span className="mono-nums font-semibold text-red-400 shrink-0">01.</span>
-            <span>
-              <span className="font-semibold text-white">Купить подписку VPN самому:</span>{' '}
-              перейди в бота{' '}
-              <a
-                href={BOT_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-medium text-amber-300 no-underline hover:underline"
-              >
-                @AlpanVPNrobot
-              </a>
-              , оплати подписку и сделай{' '}
-              <span className="font-semibold text-white">скриншоты оплаты/профиля</span>. Затем
-              скопируй свой 6-значный ID на сайте и отправь ID вместе со скриншотами админу{' '}
-              <a
-                href={SUPPORT_TG_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-amber-300 no-underline hover:underline"
-              >
-                @aitral
-              </a>{' '}
-              в личные сообщения — получишь личный код и ссылку.
-            </span>
-          </li>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11.5px] font-semibold uppercase tracking-[0.14em] text-amber-300 m-0">
+            3 способа получить Премиум · выбери любой один
+          </p>
+          <span className="text-[11px] text-white/60">
+            Не по очереди — достаточно одного варианта
+          </span>
+        </div>
 
-          <li className="flex items-start gap-2.5">
-            <span className="mono-nums font-semibold text-amber-300 shrink-0">02.</span>
-            <span>
-              <span className="font-semibold text-white">Привести 3 друзей:</span>{' '}
-              скопируй свою пригласительную ссылку и отправь друзьям.
-              Засчитывается только друг, который перешёл по ссылке и{' '}
-              <span className="font-semibold text-white">реально купил VPN</span> (просто переход
-              по ссылке не считается). Когда наберётся{' '}
-              <span className="font-semibold text-amber-300">3 из 3</span>, напиши админу{' '}
-              <a
-                href={SUPPORT_TG_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-amber-300 no-underline hover:underline"
-              >
-                @aitral
-              </a>{' '}
-              со своим ID.
-            </span>
-          </li>
-
-          <li className="flex items-start gap-2.5">
-            <span className="mono-nums font-semibold text-red-400 shrink-0">03.</span>
-            <span>
-              <span className="font-semibold text-white">Снять видео в TikTok с нашими СГУ:</span>{' '}
-              выкладывай ролики с нашими СГУ в TikTok и обязательно указывай в описании ссылку{' '}
-              <span className="font-medium text-amber-200 break-all">{SITE_URL}</span>.
-              <span className="block mt-1 text-white/90">
-                · Наберёшь <span className="font-semibold text-amber-300">15 000 просмотров</span>{' '}
-                — получишь <span className="font-semibold text-white">Премиум СГУ бесплатно</span>{' '}
-                (без покупки VPN).
-              </span>
-              <span className="block text-white/90">
-                · Наберёшь <span className="font-semibold text-red-400">30 000 просмотров</span>{' '}
-                — подарим ещё{' '}
-                <span className="font-semibold text-white">1 месяц VPN бесплатно</span>.
-              </span>
-              <span className="block mt-1 text-white/65 text-[12.5px]">
-                Все вопросы и выдача доступа — админу{' '}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {/* Option 1 */}
+          <div className="rounded-2xl border border-white/10 bg-white/[0.035] p-4 flex flex-col justify-between gap-3">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-300">
+                  Способ 1
+                </span>
+                <span className="text-[10.5px] text-white/50">Быстрее всего</span>
+              </div>
+              <h4 className="font-display text-[14px] font-semibold text-white m-0 leading-snug">
+                Купить подписку VPN самому
+              </h4>
+              <p className="text-[12.5px] text-white/75 leading-relaxed m-0">
+                Оформи подписку в{' '}
+                <a
+                  href={BOT_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-amber-300 no-underline hover:underline"
+                >
+                  @AlpanVPNrobot
+                </a>
+                , сделай скриншоты оплаты и профиля и отправь админу{' '}
                 <a
                   href={SUPPORT_TG_URL}
                   target="_blank"
@@ -241,11 +217,87 @@ export const PremiumShowcase: React.FC<PremiumShowcaseProps> = ({
                 >
                   @aitral
                 </a>{' '}
-                в Telegram.
-              </span>
+                со своим 6-значным ID.
+              </p>
+            </div>
+            <a
+              href={BOT_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11.5px] font-semibold text-amber-300 hover:text-white no-underline inline-flex items-center gap-1 pt-1"
+            >
+              <span>Открыть @AlpanVPNrobot</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+
+          {/* Option 2 */}
+          <div className="rounded-2xl border border-white/10 bg-white/[0.035] p-4 flex flex-col justify-between gap-3">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-300">
+                  ИЛИ · Способ 2
+                </span>
+                <span className="mono-nums text-[10.5px] font-medium text-amber-200/90">
+                  {clampedRefs} / 3 друга
+                </span>
+              </div>
+              <h4 className="font-display text-[14px] font-semibold text-white m-0 leading-snug">
+                Привести 3 друзей (бесплатно)
+              </h4>
+              <p className="text-[12.5px] text-white/75 leading-relaxed m-0">
+                Отправь свою ссылку друзьям — засчитывается только друг, который{' '}
+                <strong className="text-white">купил подписку VPN</strong>. Когда наберётся 3 оплативших, напиши{' '}
+                <a
+                  href={SUPPORT_TG_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-amber-300 no-underline hover:underline"
+                >
+                  @aitral
+                </a>{' '}
+                со скринами и своим ID.
+              </p>
+            </div>
+            <span className="text-[11px] text-white/60 pt-1">
+              Самому покупать не нужно · {clampedRefs} из 3
             </span>
-          </li>
-        </ol>
+          </div>
+
+          {/* Option 3 */}
+          <div className="rounded-2xl border border-white/10 bg-white/[0.035] p-4 flex flex-col justify-between gap-3">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-rose-300">
+                  ИЛИ · Способ 3
+                </span>
+                <span className="text-[10.5px] text-white/50">TikTok</span>
+              </div>
+              <h4 className="font-display text-[14px] font-semibold text-white m-0 leading-snug">
+                Видео в TikTok (без покупок)
+              </h4>
+              <p className="text-[12.5px] text-white/75 leading-relaxed m-0">
+                Сними видео с нашими СГУ и оставь ссылку{' '}
+                <span className="text-amber-200 break-all">{SITE_URL}</span> в описании:
+                <span className="block mt-1 text-white/90">
+                  · <strong className="text-amber-300">15 000 просм.</strong> — Премиум бесплатно
+                </span>
+                <span className="block text-white/90">
+                  · <strong className="text-red-400">30 000 просм.</strong> — ещё 1 мес. VPN бесплатно
+                </span>
+              </p>
+            </div>
+            <a
+              href={SUPPORT_TG_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11.5px] font-semibold text-amber-300 hover:text-white no-underline inline-flex items-center gap-1 pt-1"
+            >
+              <span>Вопросы и скрины → @aitral</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+        </div>
       </div>
 
       {/* Quiet Free Tier Caption + Red/Gold Referral Progress Bar */}

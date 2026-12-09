@@ -7,6 +7,7 @@ import {
   Sun,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { MAX_CAMRY_SPEED_KMH, type PnevmaVehicleController } from '../hooks/usePnevmaVehicle';
 
@@ -382,8 +383,8 @@ export const CamryStage: React.FC<CamryStageProps> = ({ ctrl }) => {
       const speedPxPerSec =
         c.currentSpeedKmH > 0 ? 85 + Math.pow(speedNorm, 1.06) * 1450 : 0;
 
-      // Balanced Camry scale vs tall city skyline behind it
-      const carDrawH = Math.min(h * 0.96, w * 0.42);
+      // Slightly larger Camry while preserving full midnight skyline headroom
+      const carDrawH = Math.min(h * 1.07, w * 0.48);
       const carDrawW = carDrawH * (16 / 9);
       const carX = (w - carDrawW) * 0.5;
       const carBaseY = roadY - carDrawH * TIRE_BOTTOM_H;
@@ -610,6 +611,36 @@ export const CamryStage: React.FC<CamryStageProps> = ({ ctrl }) => {
         );
       }
 
+      // Police strobe cycle (fast double-blip red <-> blue + white headlamp wig-wag)
+      const strobeCycle = c.strobesOn ? (ts % 640) / 640 : -1;
+      const strobeRedFlash =
+        strobeCycle >= 0 &&
+        ((strobeCycle >= 0.0 && strobeCycle < 0.085) ||
+          (strobeCycle >= 0.145 && strobeCycle < 0.23));
+      const strobeBlueFlash =
+        strobeCycle >= 0 &&
+        ((strobeCycle >= 0.34 && strobeCycle < 0.425) ||
+          (strobeCycle >= 0.485 && strobeCycle < 0.57));
+
+      if (strobeRedFlash || strobeBlueFlash) {
+        const sColor = strobeRedFlash ? '239, 68, 68' : '56, 189, 248';
+        const roadStrobe = ctx.createRadialGradient(
+          headLensX - carDrawW * 0.08,
+          roadY + 6,
+          4,
+          headLensX - carDrawW * 0.08,
+          roadY + 6,
+          carDrawW * 0.32
+        );
+        roadStrobe.addColorStop(0, `rgba(${sColor}, 0.42)`);
+        roadStrobe.addColorStop(0.45, `rgba(${sColor}, 0.14)`);
+        roadStrobe.addColorStop(1, `rgba(${sColor}, 0)`);
+        ctx.fillStyle = roadStrobe;
+        ctx.beginPath();
+        ctx.ellipse(headLensX - carDrawW * 0.1, roadY + 7, carDrawW * 0.32, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // 5) Ground Contact Shadow
       const carCenterX = carX + carDrawW * 0.5;
       const shGrad = ctx.createRadialGradient(
@@ -765,6 +796,75 @@ export const CamryStage: React.FC<CamryStageProps> = ({ ctrl }) => {
         );
       }
 
+      // Crisp Windshield Visor & Grille Red-Blue Strobe Modules + White Xenon Wig-Wag
+      if (strobeRedFlash || strobeBlueFlash) {
+        const drawStrobeUnit = (
+          sx: number,
+          sy: number,
+          rgb: string,
+          coreHex: string,
+          radius: number,
+          barW: number,
+          barH: number
+        ) => {
+          const g = ctx.createRadialGradient(sx, sy, 1, sx, sy, radius);
+          g.addColorStop(0, coreHex);
+          g.addColorStop(0.24, `rgba(${rgb}, 0.92)`);
+          g.addColorStop(0.55, `rgba(${rgb}, 0.36)`);
+          g.addColorStop(1, `rgba(${rgb}, 0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.roundRect(sx - barW * 0.5, sy - barH * 0.5, barW, barH, 2);
+          ctx.fill();
+        };
+
+        const visorX = carX + carDrawW * (strobeRedFlash ? 0.342 : 0.362);
+        const visorY = carBaseY + carDrawH * 0.326 + bodyOffsetY;
+        const grilleX = carX + carDrawW * (strobeRedFlash ? 0.072 : 0.079);
+        const grilleY = carBaseY + carDrawH * (strobeRedFlash ? 0.562 : 0.578) + bodyOffsetY;
+        const strobeRgb = strobeRedFlash ? '239, 68, 68' : '59, 130, 246';
+        const strobeCore = strobeRedFlash ? 'rgba(254, 202, 202, 0.98)' : 'rgba(191, 219, 254, 0.98)';
+
+        drawStrobeUnit(
+          visorX,
+          visorY,
+          strobeRgb,
+          strobeCore,
+          wheelRadius * 0.92,
+          Math.max(7, carDrawW * 0.015),
+          Math.max(2.6, carDrawH * 0.009)
+        );
+        drawStrobeUnit(
+          grilleX,
+          grilleY,
+          strobeRgb,
+          strobeCore,
+          wheelRadius * 0.85,
+          Math.max(6, carDrawW * 0.013),
+          Math.max(2.6, carDrawH * 0.009)
+        );
+
+        // Crisp white-cyan headlamp wig-wag flash during blue half-cycle
+        if (strobeBlueFlash) {
+          const wigX = carX + carDrawW * 0.118;
+          const wigY = carBaseY + carDrawH * 0.496 + bodyOffsetY;
+          drawStrobeUnit(
+            wigX,
+            wigY,
+            '224, 242, 254',
+            'rgba(255, 255, 255, 0.99)',
+            wheelRadius * 0.78,
+            Math.max(5, carDrawW * 0.011),
+            Math.max(2.4, carDrawH * 0.008)
+          );
+        }
+      }
+
       ctx.restore();
 
       // 9) Exhaust Vapor
@@ -912,6 +1012,24 @@ export const CamryStage: React.FC<CamryStageProps> = ({ ctrl }) => {
           >
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Аварийка</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={ctrl.handleToggleStrobes}
+            aria-label="Включить стробоскопы"
+            aria-pressed={ctrl.strobesOn}
+            className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-[11px] font-semibold tracking-wide transition-colors cursor-pointer whitespace-nowrap ${
+              ctrl.strobesOn
+                ? 'bg-gradient-to-r from-red-500/30 to-sky-500/30 border-sky-400/80 text-white shadow-[0_0_14px_rgba(56,189,248,0.38)]'
+                : 'bg-[#121622] border-white/15 text-white/75 hover:text-white'
+            }`}
+          >
+            <Zap
+              className={`w-3.5 h-3.5 shrink-0 ${ctrl.strobesOn ? 'text-sky-300' : ''}`}
+              aria-hidden="true"
+            />
+            <span>Стробоскопы</span>
           </button>
 
           <button
