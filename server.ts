@@ -756,6 +756,17 @@ async function startServer(): Promise<void> {
     });
   });
 
+  app.use('/api/profile/verify-code', (_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    next();
+  });
+
+  app.options('/api/profile/verify-code', (_req: Request, res: Response) => {
+    res.status(204).end();
+  });
+
   app.post('/api/profile/verify-code', (req: Request, res: Response) => {
     const clientKey = `verify:${getClientKey(req)}`;
     const rate = checkRateLimit(clientKey);
