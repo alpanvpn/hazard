@@ -10,22 +10,17 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const MAX_AUTH_ATTEMPTS = 10;
 
 const DATA_DIR = path.resolve(__dirname, '.data');
 const STORE_PATH = path.join(DATA_DIR, 'alpan-store.json');
 
-const envSessionSecret = (process.env.SESSION_SECRET || '').trim();
-const SESSION_SECRET =
-  envSessionSecret.length >= 16 ? envSessionSecret : crypto.randomBytes(32).toString('hex');
-
 const envSigningSecret = (process.env.CODE_SIGNING_SECRET || '').trim();
 const FALLBACK_SIGNING_SECRET =
   envSigningSecret.length >= 16
     ? envSigningSecret
-    : crypto.createHmac('sha256', SESSION_SECRET).update('alpan-vip-code-v2').digest('hex');
+    : crypto.randomBytes(32).toString('hex');
 
 // Ambiguity-free alphabet (excludes 0, O, 1, I, L)
 const SAFE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -34,20 +29,9 @@ const LEGACY_ALP_ID_REGEX = /^ALP-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 const ANY_USER_ID_REGEX = /^(ALP-[A-Z0-9]{4}-[A-Z0-9]{4}|[A-HJ-NP-Z2-9]{6})$/;
 const VIP_HMAC_REGEX = /^VIP-([A-Z0-9]{4})-([A-F0-9]{8}|[A-F0-9]{12})$/;
 
-interface ClaimedSecret {
-  salt: string;
-  hashHex: string;
-}
-
 interface RateBucket {
   count: number;
   resetAt: number;
-}
-
-interface SessionPayload {
-  sub: 'admin';
-  jti: string;
-  exp: number;
 }
 
 export interface ProfileRecord {
@@ -71,14 +55,12 @@ export interface IssuedCodeEntry {
 }
 
 interface PersistedStore {
-  claimedAdminHash: ClaimedSecret | null;
   runtimeVipSiteUrl: string;
   profiles: Record<string, ProfileRecord>;
   issuedCodes: Record<string, IssuedCodeEntry>;
 }
 
-const revokedTokenIds = new Set<string>();
-const authRateMap = new Map<string, RateBucket>();
+const verifyRateMap = new Map<string, RateBucket>();
 
 function loadStore(): PersistedStore {
   try {
@@ -86,12 +68,6 @@ function loadStore(): PersistedStore {
       const raw = fs.readFileSync(STORE_PATH, 'utf8');
       const parsed = JSON.parse(raw) as Partial<PersistedStore>;
       return {
-        claimedAdminHash:
-          parsed.claimedAdminHash &&
-          typeof parsed.claimedAdminHash.salt === 'string' &&
-          typeof parsed.claimedAdminHash.hashHex === 'string'
-            ? parsed.claimedAdminHash
-            : null,
         runtimeVipSiteUrl: typeof parsed.runtimeVipSiteUrl === 'string' ? parsed.runtimeVipSiteUrl : '',
         profiles:
           parsed.profiles && typeof parsed.profiles === 'object' ? parsed.profiles : {},
@@ -103,7 +79,6 @@ function loadStore(): PersistedStore {
     // Fallback to clean store if unreadable
   }
   return {
-    claimedAdminHash: null,
     runtimeVipSiteUrl: '',
     profiles: {},
     issuedCodes: {},
@@ -145,7 +120,6 @@ function generateUniqueShortId(): string {
       return candidate;
     }
   }
-  // Fallback retry loop with extra entropy draw
   let fallback = randomSafeChars(6);
   while (store.profiles[fallback]) {
     fallback = randomSafeChars(6);
@@ -153,17 +127,8 @@ function generateUniqueShortId(): string {
   return fallback;
 }
 
-function getEnvAdminCode(): string {
-  return (process.env.ADMIN_ACCESS_CODE || '').trim();
-}
-
 function getSigningSecret(): string {
-  if (envSigningSecret.length >= 16) return envSigningSecret;
-  const envAdmin = getEnvAdminCode();
-  if (envAdmin.length >= 4) {
-    return crypto.createHash('sha256').update(`alpan-signing:${envAdmin}`).digest('hex');
-  }
-  return FALLBACK_SIGNING_SECRET;
+  return envSigningSecret.length >= 16 ? envSigningSecret : FALLBACK_SIGNING_SECRET;
 }
 
 function getEffectiveVipUrl(): string {
@@ -180,10 +145,6 @@ function timingSafeTextMatch(candidate: string, expected: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-function hashWithScrypt(secret: string, salt: string): Buffer {
-  return crypto.scryptSync(secret, salt, 64);
-}
-
 function signVipHmac(userId: string, nonce: string, len = 12): string {
   return crypto
     .createHmac('sha256', getSigningSecret())
@@ -193,97 +154,13 @@ function signVipHmac(userId: string, nonce: string, len = 12): string {
     .toUpperCase();
 }
 
-function generateSignedVipCode(userId: string): string {
-  for (let attempt = 0; attempt < 32; attempt++) {
-    const nonce = randomSafeChars(4);
-    const sig = signVipHmac(userId, nonce, 12);
-    const candidate = `VIP-${nonce}-${sig}`;
-    if (!store.issuedCodes[candidate]) {
-      return candidate;
-    }
-  }
-  const nonce = randomSafeChars(4);
-  return `VIP-${nonce}-${signVipHmac(userId, nonce, 12)}`;
-}
-
-function isValidHttpUrl(raw: string): boolean {
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
-}
-
-function signSessionToken(): { token: string; expiresAt: number } {
-  const expiresAt = Date.now() + SESSION_TTL_MS;
-  const payload: SessionPayload = {
-    sub: 'admin',
-    jti: crypto.randomUUID(),
-    exp: expiresAt,
-  };
-  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sigB64 = crypto
-    .createHmac('sha256', SESSION_SECRET)
-    .update(payloadB64, 'utf8')
-    .digest('base64url');
-  return {
-    token: `${payloadB64}.${sigB64}`,
-    expiresAt,
-  };
-}
-
-function verifyBearerToken(rawAuthHeader: string | undefined): SessionPayload | null {
-  if (!rawAuthHeader || typeof rawAuthHeader !== 'string') return null;
-  if (!rawAuthHeader.startsWith('Bearer ')) return null;
-  const token = rawAuthHeader.slice(7).trim();
-  const dotIdx = token.indexOf('.');
-  if (dotIdx <= 0 || dotIdx >= token.length - 1) return null;
-
-  const payloadB64 = token.slice(0, dotIdx);
-  const sigB64 = token.slice(dotIdx + 1);
-  if (!payloadB64 || !sigB64) return null;
-
-  const expectedSig = crypto
-    .createHmac('sha256', SESSION_SECRET)
-    .update(payloadB64, 'utf8')
-    .digest();
-
-  let providedSig: Buffer;
-  try {
-    providedSig = Buffer.from(sigB64, 'base64url');
-  } catch {
-    return null;
-  }
-
-  if (providedSig.length !== expectedSig.length) return null;
-  if (!crypto.timingSafeEqual(providedSig, expectedSig)) return null;
-
-  try {
-    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as Partial<SessionPayload>;
-    if (
-      parsed.sub !== 'admin' ||
-      typeof parsed.jti !== 'string' ||
-      typeof parsed.exp !== 'number' ||
-      !Number.isFinite(parsed.exp)
-    ) {
-      return null;
-    }
-    if (parsed.exp <= Date.now()) return null;
-    if (revokedTokenIds.has(parsed.jti)) return null;
-    return parsed as SessionPayload;
-  } catch {
-    return null;
-  }
-}
-
 function getClientKey(req: Request): string {
   return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
 function checkRateLimit(key: string): { allowed: boolean; retryAfterSec: number } {
   const now = Date.now();
-  const existing = authRateMap.get(key);
+  const existing = verifyRateMap.get(key);
   if (!existing || existing.resetAt <= now) {
     return { allowed: true, retryAfterSec: 0 };
   }
@@ -298,16 +175,16 @@ function checkRateLimit(key: string): { allowed: boolean; retryAfterSec: number 
 
 function recordFailedAttempt(key: string): void {
   const now = Date.now();
-  const existing = authRateMap.get(key);
+  const existing = verifyRateMap.get(key);
   if (!existing || existing.resetAt <= now) {
-    authRateMap.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    verifyRateMap.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
   } else {
     existing.count += 1;
   }
 }
 
 function clearRateLimit(key: string): void {
-  authRateMap.delete(key);
+  verifyRateMap.delete(key);
 }
 
 function upsertProfileRecord(
@@ -359,17 +236,6 @@ async function startServer(): Promise<void> {
   app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
-  });
-
-  app.get('/api/access/status', (req: Request, res: Response) => {
-    const session = verifyBearerToken(req.headers.authorization);
-    const hasEnvAdmin = getEnvAdminCode().length > 0;
-    const adminClaimRequired = !hasEnvAdmin && store.claimedAdminHash === null;
-    res.json({
-      authenticated: Boolean(session),
-      adminClaimRequired,
-      vipConfigured: Boolean(store.runtimeVipSiteUrl || (process.env.VIP_SITE_URL || '').trim()),
-    });
   });
 
   // Register/preserve client 6-char profile ID and migrate any legacy ALP-XXXX-XXXX IDs
@@ -458,301 +324,6 @@ async function startServer(): Promise<void> {
       paidReferrals: profile.paidReferrals,
       vipUnlocked: unlocked,
       vipUrl: unlocked ? profile.vipUrl || getEffectiveVipUrl() : null,
-    });
-  });
-
-  app.post('/api/admin/claim', (req: Request, res: Response) => {
-    const clientKey = `claim:${getClientKey(req)}`;
-    const rate = checkRateLimit(clientKey);
-    if (!rate.allowed) {
-      res.status(429).json({
-        error: `Слишком много попыток. Повторите через ${rate.retryAfterSec} сек.`,
-      });
-      return;
-    }
-
-    if (getEnvAdminCode().length > 0 || store.claimedAdminHash !== null) {
-      recordFailedAttempt(clientKey);
-      res.status(409).json({
-        error: 'Код администратора уже настроен. Используйте обычный вход.',
-      });
-      return;
-    }
-
-    const rawCode = req.body?.code;
-    if (typeof rawCode !== 'string') {
-      recordFailedAttempt(clientKey);
-      res.status(400).json({ error: 'Введите корректный код администратора.' });
-      return;
-    }
-
-    const trimmed = rawCode.trim();
-    if (trimmed.length < 4 || trimmed.length > 128) {
-      recordFailedAttempt(clientKey);
-      res.status(400).json({ error: 'Код должен содержать от 4 до 128 символов.' });
-      return;
-    }
-
-    const salt = crypto.randomBytes(16).toString('hex');
-    const derivedHex = hashWithScrypt(trimmed, salt).toString('hex');
-    store.claimedAdminHash = { salt, hashHex: derivedHex };
-    saveStore();
-    clearRateLimit(clientKey);
-
-    const { token, expiresAt } = signSessionToken();
-    res.json({
-      ok: true,
-      role: 'admin',
-      token,
-      expiresAt,
-    });
-  });
-
-  app.post('/api/admin/login', (req: Request, res: Response) => {
-    const clientKey = `login:${getClientKey(req)}`;
-    const rate = checkRateLimit(clientKey);
-    if (!rate.allowed) {
-      res.status(429).json({
-        error: `Слишком много неудачных попыток. Подождите ${rate.retryAfterSec} сек.`,
-      });
-      return;
-    }
-
-    const envCode = getEnvAdminCode();
-    if (!envCode && !store.claimedAdminHash) {
-      res.status(409).json({
-        error: 'Код администратора ещё не задан. Задайте его в форме первичной настройки.',
-        adminClaimRequired: true,
-      });
-      return;
-    }
-
-    const rawCode = req.body?.code;
-    if (typeof rawCode !== 'string') {
-      recordFailedAttempt(clientKey);
-      res.status(400).json({ error: 'Введите код администратора.' });
-      return;
-    }
-
-    const candidate = rawCode.trim();
-    if (candidate.length === 0 || candidate.length > 128) {
-      recordFailedAttempt(clientKey);
-      res.status(401).json({ error: 'Неверный код администратора.' });
-      return;
-    }
-
-    let valid = false;
-    if (envCode) {
-      valid = timingSafeTextMatch(candidate, envCode);
-    } else if (store.claimedAdminHash) {
-      const candidateHash = hashWithScrypt(candidate, store.claimedAdminHash.salt);
-      const storedHash = Buffer.from(store.claimedAdminHash.hashHex, 'hex');
-      valid =
-        candidateHash.length === storedHash.length &&
-        crypto.timingSafeEqual(candidateHash, storedHash);
-    }
-
-    if (!valid) {
-      recordFailedAttempt(clientKey);
-      res.status(401).json({ error: 'Неверный код администратора.' });
-      return;
-    }
-
-    clearRateLimit(clientKey);
-    const { token, expiresAt } = signSessionToken();
-    res.json({
-      ok: true,
-      role: 'admin',
-      token,
-      expiresAt,
-    });
-  });
-
-  app.post('/api/admin/logout', (req: Request, res: Response) => {
-    const session = verifyBearerToken(req.headers.authorization);
-    if (session) {
-      revokedTokenIds.add(session.jti);
-    }
-    res.json({ ok: true });
-  });
-
-  app.get('/api/admin/vip-config', (req: Request, res: Response) => {
-    const session = verifyBearerToken(req.headers.authorization);
-    if (!session) {
-      res.status(401).json({ error: 'Требуется авторизация администратора.' });
-      return;
-    }
-    const recentCodes = Object.values(store.issuedCodes)
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, 30);
-    res.json({
-      vipSiteUrl: getEffectiveVipUrl(),
-      recentCodes,
-    });
-  });
-
-  app.post('/api/admin/vip-config', (req: Request, res: Response) => {
-    const session = verifyBearerToken(req.headers.authorization);
-    if (!session) {
-      res.status(401).json({ error: 'Требуется авторизация администратора.' });
-      return;
-    }
-
-    const rawUrl = req.body?.vipSiteUrl;
-    if (typeof rawUrl !== 'string') {
-      res.status(400).json({ error: 'Укажите ссылку на закрытый сайт.' });
-      return;
-    }
-    const cleanUrl = rawUrl.trim();
-    if (cleanUrl.length > 0 && (!isValidHttpUrl(cleanUrl) || cleanUrl.length > 256)) {
-      res.status(400).json({ error: 'Ссылка должна начинаться с https:// или http:// (до 256 символов).' });
-      return;
-    }
-    store.runtimeVipSiteUrl = cleanUrl;
-    saveStore();
-    res.json({ ok: true, vipSiteUrl: getEffectiveVipUrl() });
-  });
-
-  app.get('/api/admin/profiles', (req: Request, res: Response) => {
-    const session = verifyBearerToken(req.headers.authorization);
-    if (!session) {
-      res.status(401).json({ error: 'Требуется авторизация администратора.' });
-      return;
-    }
-    const profiles = Object.values(store.profiles)
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, 200);
-    const issuedCodes = Object.values(store.issuedCodes)
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, 60);
-    res.json({ profiles, issuedCodes });
-  });
-
-  app.post('/api/admin/profile-update', (req: Request, res: Response) => {
-    const session = verifyBearerToken(req.headers.authorization);
-    if (!session) {
-      res.status(401).json({ error: 'Требуется авторизация администратора.' });
-      return;
-    }
-    const rawTarget = typeof req.body?.targetUserId === 'string'
-      ? req.body.targetUserId.trim().toUpperCase()
-      : '';
-    if (!ANY_USER_ID_REGEX.test(rawTarget)) {
-      res.status(400).json({ error: 'Некорректный ID пользователя. Пример: K7M2QX' });
-      return;
-    }
-
-    const existing = store.profiles[rawTarget];
-    let nextRefs = existing?.paidReferrals ?? 0;
-    if (typeof req.body?.paidReferrals === 'number' && Number.isFinite(req.body.paidReferrals)) {
-      nextRefs = Math.max(0, Math.round(req.body.paidReferrals));
-    } else if (typeof req.body?.deltaReferrals === 'number' && Number.isFinite(req.body.deltaReferrals)) {
-      nextRefs = Math.max(0, nextRefs + Math.round(req.body.deltaReferrals));
-    }
-
-    const nextVipUnlocked =
-      typeof req.body?.vipUnlocked === 'boolean'
-        ? req.body.vipUnlocked
-        : Boolean(existing?.vipUnlocked) || nextRefs >= 3;
-
-    const profile = upsertProfileRecord(rawTarget, {
-      paidReferrals: nextRefs,
-      vipUnlocked: nextVipUnlocked,
-    });
-    saveStore();
-
-    res.json({ ok: true, profile });
-  });
-
-  app.post('/api/admin/code-status', (req: Request, res: Response) => {
-    const session = verifyBearerToken(req.headers.authorization);
-    if (!session) {
-      res.status(401).json({ error: 'Требуется авторизация администратора.' });
-      return;
-    }
-    const codeId = typeof req.body?.codeId === 'string' ? req.body.codeId.trim() : '';
-    const status = req.body?.status === 'revoked' ? 'revoked' : 'active';
-    const found = Object.values(store.issuedCodes).find((item) => item.codeId === codeId);
-    if (!found) {
-      res.status(404).json({ error: 'Код не найден.' });
-      return;
-    }
-    found.status = status;
-    saveStore();
-    res.json({ ok: true, entry: found });
-  });
-
-  app.post('/api/admin/issue-code', (req: Request, res: Response) => {
-    const session = verifyBearerToken(req.headers.authorization);
-    if (!session) {
-      res.status(401).json({ error: 'Требуется авторизация администратора.' });
-      return;
-    }
-
-    const rawTargetId = req.body?.targetUserId;
-    if (typeof rawTargetId !== 'string') {
-      res.status(400).json({ error: 'Укажите ID пользователя (например K7M2QX).' });
-      return;
-    }
-
-    const targetUserId = rawTargetId.trim().toUpperCase();
-    if (!ANY_USER_ID_REGEX.test(targetUserId)) {
-      res.status(400).json({ error: 'Неверный формат ID. Пример: K7M2QX' });
-      return;
-    }
-
-    const rawVipUrl = typeof req.body?.vipUrl === 'string' ? req.body.vipUrl.trim() : '';
-    const vipUrl =
-      rawVipUrl.length > 0 && isValidHttpUrl(rawVipUrl)
-        ? rawVipUrl.slice(0, 256)
-        : getEffectiveVipUrl();
-
-    // Deterministic HMAC-signed personal code bound strictly to targetUserId (VIP-XXXX-XXXXXXXXXXXX)
-    const code = generateSignedVipCode(targetUserId);
-    const codeId = `${targetUserId}_${crypto.randomBytes(4).toString('hex')}`;
-
-    const entry: IssuedCodeEntry = {
-      codeId,
-      code,
-      codePreview: code,
-      targetUserId,
-      vipUrl,
-      status: 'active',
-      createdAt: Date.now(),
-    };
-    store.issuedCodes[code] = entry;
-    upsertProfileRecord(targetUserId, { vipUnlocked: true, vipUrl });
-    saveStore();
-
-    let directLaunchUrl = vipUrl;
-    try {
-      const parsed = new URL(vipUrl);
-      if (parsed.hostname !== 't.me' && !parsed.hostname.endsWith('.t.me')) {
-        parsed.searchParams.set('uid', targetUserId);
-        parsed.searchParams.set('code', code);
-        directLaunchUrl = parsed.toString();
-      }
-    } catch {
-      // Keep original vipUrl
-    }
-
-    const telegramMessage = [
-      `Готово! Твой личный доступ к закрытому сайту с премиум-СГУ (ING 06, CHE K13, DAG 05 и библиотекой звуков) открыт.`,
-      ``,
-      `Твой ID: ${targetUserId}`,
-      `Персональный код (подходит только к твоему ID): ${code}`,
-      `Ссылка на закрытый сайт: ${directLaunchUrl}`,
-      ``,
-      `Введи этот код в разделе «Настройки» на основном сайте или сразу переходи по ссылке.`,
-    ].join('\n');
-
-    res.json({
-      ok: true,
-      codeId,
-      code,
-      targetUserId,
-      vipUrl: directLaunchUrl,
-      telegramMessage,
     });
   });
 

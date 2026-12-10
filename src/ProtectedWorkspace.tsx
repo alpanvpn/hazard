@@ -16,7 +16,6 @@ import {
   SirenAudioEngine,
   SirenMode,
 } from './audio/sirenEngine';
-import { AdminPanelModal } from './components/AdminPanelModal';
 import { ElinaConsole } from './components/ElinaConsole';
 import { GrachConsole } from './components/GrachConsole';
 import { Hazard7007Console } from './components/Hazard7007Console';
@@ -47,7 +46,6 @@ import {
   getOrInitUserIdSync,
   getStoredVipState,
   registerAndSyncProfile,
-  saveStoredVipState,
 } from './lib/userProfile';
 import {
   DEFAULT_MAN_CONFIG,
@@ -146,12 +144,7 @@ const storage = {
   },
 };
 
-export interface ProtectedWorkspaceProps {
-  isAdmin?: boolean;
-  adminClaimRequired?: boolean;
-  onAdminAuthSuccess?: () => void;
-  onAdminLogout?: () => void;
-}
+export interface ProtectedWorkspaceProps {}
 
 const ScaledSguMirror: React.FC<{ baseWidth?: number; children: React.ReactNode }> = ({
   baseWidth = 360,
@@ -206,32 +199,23 @@ const ScaledSguMirror: React.FC<{ baseWidth?: number; children: React.ReactNode 
   );
 };
 
-export default function ProtectedWorkspace({
-  isAdmin = false,
-  adminClaimRequired = false,
-  onAdminAuthSuccess,
-  onAdminLogout,
-}: ProtectedWorkspaceProps) {
+export default function ProtectedWorkspace() {
   // Persistent User Identity & Referral / VIP State (server-backed + local triple mirror)
   const [userId, setUserId] = useState<string>(() => getOrInitUserIdSync());
   const [referredBy, setReferredBy] = useState<string | null>(() =>
     captureReferralParam(getOrInitUserIdSync())
   );
   const [paidReferrals, setPaidReferrals] = useState<number>(() => getStoredVipState().paidReferrals);
-  const [vipUnlocked, setVipUnlocked] = useState<boolean>(
-    () => isAdmin || getStoredVipState().vipUnlocked
-  );
+  const [vipUnlocked, setVipUnlocked] = useState<boolean>(() => getStoredVipState().vipUnlocked);
   const [vipUrl, setVipUrl] = useState<string | null>(() => getStoredVipState().vipUrl);
   const [vipCode] = useState<string | null>(() => getStoredVipState().vipCode);
 
   const [copiedId, setCopiedId] = useState(false);
   const [copiedRefLink, setCopiedRefLink] = useState(false);
 
-  const [adminModalOpen, setAdminModalOpen] = useState(false);
-
   // First-entry Telegram Channel + VPN link gate (required immediately upon entry)
   const [gateOpen, setGateOpen] = useState<boolean>(
-    () => !isAdmin && storage.get('alpan_ok') !== '1' && !getStoredVipState().vipUnlocked
+    () => storage.get('alpan_ok') !== '1' && !getStoredVipState().vipUnlocked
   );
   const [channelClicked, setChannelClicked] = useState<boolean>(() =>
     Boolean(storage.get('alpan_chan_ts'))
@@ -413,12 +397,6 @@ export default function ProtectedWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (isAdmin && !vipUnlocked) {
-      setVipUnlocked(true);
-    }
-  }, [isAdmin, vipUnlocked]);
-
   const triggerHaptic = useCallback(
     (pattern: number | number[] = 12) => {
       if (!hapticEnabled) return;
@@ -473,11 +451,6 @@ export default function ProtectedWorkspace({
 
   // First-entry Telegram Channel + VPN link gate (sync across returns)
   useEffect(() => {
-    if (isAdmin) {
-      setGateOpen(false);
-      return;
-    }
-
     const syncGateFromStorage = () => {
       if (storage.get('alpan_ok') === '1' || vipUnlocked) {
         setGateOpen(false);
@@ -518,7 +491,7 @@ export default function ProtectedWorkspace({
       window.removeEventListener('pageshow', onReturn);
       window.removeEventListener('focus', onReturn);
     };
-  }, [isAdmin, vipUnlocked]);
+  }, [vipUnlocked]);
 
   const isSirenSounding = useMemo(
     () =>
@@ -1181,17 +1154,6 @@ export default function ProtectedWorkspace({
               <SlidersHorizontal className="w-4 h-4 text-[var(--acc)]" aria-hidden="true" />
               <span className="hidden sm:inline">Настройки</span>
             </button>
-
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => setAdminModalOpen(true)}
-                aria-label="Админ-панель"
-                className="btn-secondary !min-h-[42px] !px-3.5 text-[var(--acc)]"
-              >
-                <span className="text-xs">Админ</span>
-              </button>
-            )}
           </div>
         </header>
 
@@ -1931,18 +1893,11 @@ export default function ProtectedWorkspace({
                     href={ALPAN_CHANNEL_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="btn-secondary !min-h-[38px] text-xs"
+                    className="btn-secondary !min-h-[38px] text-xs w-full sm:w-auto"
                   >
                     <TelegramIcon className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
                     <span>Канал @alpanhazard</span>
                   </a>
-                  <button
-                    type="button"
-                    onClick={() => setAdminModalOpen(true)}
-                    className="text-xs text-[var(--muted)] hover:text-[var(--acc)] cursor-pointer transition-colors"
-                  >
-                    Админ-панель
-                  </button>
                 </div>
               </div>
             </section>
@@ -2061,22 +2016,6 @@ export default function ProtectedWorkspace({
           </div>
         </div>
       )}
-
-      {/* Admin Panel Modal */}
-      <AdminPanelModal
-        open={adminModalOpen}
-        onClose={() => setAdminModalOpen(false)}
-        isAdmin={isAdmin}
-        adminClaimRequired={adminClaimRequired}
-        onAdminAuthSuccess={() => onAdminAuthSuccess?.()}
-        onAdminLogout={() => onAdminLogout?.()}
-        currentUserId={userId}
-        currentVipUrl={vipUrl}
-        onLocalVipUrlUpdated={(nextUrl) => {
-          setVipUrl(nextUrl);
-          saveStoredVipState({ vipUrl: nextUrl });
-        }}
-      />
 
       {/* Microphone Audio Session Warning Modal */}
       {micWarningOpen && (

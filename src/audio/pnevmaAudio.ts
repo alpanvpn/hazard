@@ -1,4 +1,3 @@
-import { getAuthHeaders } from '../lib/authMemory';
 import type { SirenAudioEngine } from './sirenEngine';
 
 export type PnevmaSoundId =
@@ -62,7 +61,7 @@ export class PnevmaAudioController {
       (Object.keys(SOUND_FILES) as PnevmaSoundId[]).map(async (id) => {
         if (this.rawCache.has(id)) return;
         try {
-          const res = await fetch(SOUND_FILES[id], { headers: getAuthHeaders() });
+          const res = await fetch(SOUND_FILES[id]);
           if (res.ok) {
             this.rawCache.set(id, await res.arrayBuffer());
           }
@@ -104,7 +103,7 @@ export class PnevmaAudioController {
     let raw = this.rawCache.get(id);
     if (!raw) {
       try {
-        const res = await fetch(SOUND_FILES[id], { headers: getAuthHeaders() });
+        const res = await fetch(SOUND_FILES[id]);
         if (!res.ok) return null;
         raw = await res.arrayBuffer();
         this.rawCache.set(id, raw);

@@ -3,7 +3,6 @@ import {
   type ManPresetConfig,
   type SguSystemId,
 } from '../types/sgu';
-import { getAuthHeaders } from '../lib/authMemory';
 import hazardWorkletCode from './hazardWorklet.txt?raw';
 
 export type SirenMode =
@@ -332,7 +331,7 @@ export class SirenAudioEngine {
     await Promise.all([
       ...wavNames.map(async (name) => {
         try {
-          const r = await fetch(`sounds/${name}.wav`, { headers: getAuthHeaders() });
+          const r = await fetch(`sounds/${name}.wav`);
           if (r.ok) {
             this.rawWavCache.set(name, await r.arrayBuffer());
           }
@@ -342,7 +341,7 @@ export class SirenAudioEngine {
       }),
       ...PHRASE_IDS.map(async (id) => {
         try {
-          await fetch(`sounds/phrases/${id}.mp3`, { headers: getAuthHeaders() });
+          await fetch(`sounds/phrases/${id}.mp3`);
         } catch {
           // Offline cache handles it
         }
@@ -733,7 +732,7 @@ export class SirenAudioEngine {
           blobUrl = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
           await ctx.audioWorklet.addModule(blobUrl);
         } else {
-          const r = await fetch('hazard-worklet.js?v=20261206c', { headers: getAuthHeaders() });
+          const r = await fetch('hazard-worklet.js?v=20261206c');
           if (!r.ok) throw new Error('Worklet access denied');
           const text = await r.text();
           blobUrl = URL.createObjectURL(new Blob([text], { type: 'application/javascript' }));
@@ -813,7 +812,7 @@ export class SirenAudioEngine {
         } else if (this.rawWavCache.has(key)) {
           ab = this.rawWavCache.get(key)!;
         } else {
-          const r = await fetch(`sounds/${key}.wav`, { headers: getAuthHeaders() });
+          const r = await fetch(`sounds/${key}.wav`);
           if (r.ok) {
             ab = await r.arrayBuffer();
             this.rawWavCache.set(key, ab);
@@ -1933,7 +1932,7 @@ export class SirenAudioEngine {
     if (inline?.phrasesBase64?.[id]) {
       ab = base64ToArrayBuffer(inline.phrasesBase64[id]);
     } else {
-      const res = await fetch(`sounds/phrases/${id}.mp3`, { headers: getAuthHeaders() });
+      const res = await fetch(`sounds/phrases/${id}.mp3`);
       if (!res.ok) return null;
       ab = await res.arrayBuffer();
     }
